@@ -1,6 +1,8 @@
-# Apex Echo · v3.6 Echo edition
+# Apex Echo
 
-Test the same registered Apex actions, validation rules and autolaunched Flows in a memory session or through Salesforce triggers. This source project uses the Echo API throughout. It contains no forwarding classes or deprecated aliases.
+[Developer guide](https://ammyt.github.io/apex-echo/) · [Interactive example](https://ammyt.github.io/apex-echo/#example) · [Benchmarks](https://ammyt.github.io/apex-echo/#benchmarks) · [API reference](https://ammyt.github.io/apex-echo/#api)
+
+Test the same registered Apex actions, validation rules and autolaunched Flows in a memory session or through Salesforce triggers. Use the same service in both environments and choose which registered actions to run in each test.
 
 ## Install
 
@@ -34,9 +36,9 @@ Add this method to an Apex test class in the supplied project.
 }
 ```
 
-Echo is a test-only implementation of IEchoStore. In production, call EchoStore.current() from services and ctx.store from actions. Use EchoSelector.of('Account').over('Id,Name') to read through the selected store. AccountAutomation and TaskAutomation invoke EchoEngine.fromTrigger() once per trigger phase. The memory store invokes the engine directly.
+Echo is a test-only implementation of IEchoStore. In production, call `EchoStore.current()` from services and ctx.store from actions. Use `EchoSelector.of('Account').over('Id,Name')` to read through the selected store. AccountAutomation and TaskAutomation invoke `EchoEngine.fromTrigger()` once per trigger phase. The memory store invokes the engine directly.
 
-Use db.disable(Echo.ActionType.FLOW) for all registered Flows, db.disableStage('AFTER') for an entire stage, or db.enableOnly(new Set<String>{'Normalize_Number'}) for an allowlist. Call db.resetActions() to restore the normal action selection in that session. Catch Echo.RejectedException for failed validations and Echo.MemoryException for invalid memory operations. Native access from raw SOQL, DML or Flow elements bypasses the selected store.
+Use `db.disable(Echo.ActionType.FLOW)` for all registered Flows, `db.disableStage('AFTER')` for an entire stage, or `db.enableOnly(new Set<String>{'Normalize_Number'})` for an allowlist. Call `db.resetActions()` to restore the normal action selection in that session. Catch `Echo.RejectedException` for failed validations and `Echo.MemoryException` for invalid memory operations. Native access from raw SOQL, DML or Flow elements bypasses the selected store.
 
 ## Build and administer
 
@@ -46,7 +48,7 @@ Choose an autolaunched Flow, expose recordsIn as a typed input collection, and u
 
 The two Intake Flows, AccountSelector, CustomerService, IntakeNormalize, IntakeReview, IntakeTaskNote, six registrations, the Account checkbox and the two native triggers demonstrate Account intake. Adapt the example and its tests together.
 
-See docs/api.md for the full reference and examples. The optional benchmarks live outside force-app and require separate deployment. Run them in an isolated development org with Developer Console closed and no verbose trace flags. Historical v3.6 results predate the rename.
+See [the API guide](docs/api.md) for the full reference and examples. The optional benchmarks live outside force-app and require separate deployment. Run them in an isolated development org with Developer Console closed and no verbose trace flags. Historical v3.6 results predate the rename.
 
 ```bash
 sf project deploy start --metadata-dir benchmarks/cache35/metadata --single-package -o my-dev-org --wait 20
