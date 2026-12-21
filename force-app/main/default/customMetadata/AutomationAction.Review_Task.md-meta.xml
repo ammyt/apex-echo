@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>Review Task</label>
+    <protected>false</protected>
+    <values>
+        <field>ObjectName__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:string">Account</value>
+    </values>
+    <values>
+        <field>Operation__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:string">INSERT</value>
+    </values>
+    <values>
+        <field>Stage__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:string">AFTER</value>
+    </values>
+    <values>
+        <field>ActionType__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:string">APEX</value>
+    </values>
+    <values>
+        <field>ExecutionOrder__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:double">40</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>EntryCondition__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:string">Managed_Intake__c</value>
+    </values>
+    <values>
+        <field>ApexClass__c</field>
+        <value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="xsd:string">IntakeReview</value>
+    </values>
+</CustomMetadata>

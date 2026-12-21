@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <actionCalls>
+        <name>Save_Changes</name>
+        <label>Update Triggering Records</label>
+        <locationX>120</locationX>
+        <locationY>490</locationY>
+        <actionName>AutomationBeforeSave</actionName>
+        <actionType>apex</actionType>
+        <dataTypeMappings><typeName>T__records</typeName><typeValue>Account</typeValue></dataTypeMappings>
+        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
+        <inputParameters><name>fields</name><value><stringValue>AccountNumber</stringValue></value></inputParameters>
+        <inputParameters><name>records</name><value><elementReference>changedAccounts</elementReference></value></inputParameters>
+        <nameSegment>AutomationBeforeSave</nameSegment>
+    </actionCalls>
+    <apiVersion>65.0</apiVersion>
+    <assignments>
+        <name>Build_Result</name>
+        <label>Build Result</label>
+        <locationX>390</locationX>
+        <locationY>290</locationY>
+        <assignmentItems>
+            <assignToReference>Each_Account.AccountNumber</assignToReference>
+            <operator>Assign</operator>
+            <value><elementReference>computedText</elementReference></value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>changedAccounts</assignToReference>
+            <operator>Add</operator>
+            <value><elementReference>Each_Account</elementReference></value>
+        </assignmentItems>
+        <connector><targetReference>Each_Account</targetReference></connector>
+    </assignments>
+    <formulas>
+        <name>computedText</name>
+        <dataType>String</dataType>
+        <expression>SUBSTITUTE({!Each_Account.AccountNumber}, " ", "")</expression>
+    </formulas>
+    <interviewLabel>Intake Clean Numbers {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>Intake Clean Numbers</label>
+    <loops>
+        <name>Each_Account</name>
+        <label>Each Account</label>
+        <locationX>110</locationX>
+        <locationY>160</locationY>
+        <collectionReference>recordsIn</collectionReference>
+        <iterationOrder>Asc</iterationOrder>
+        <nextValueConnector><targetReference>Build_Result</targetReference></nextValueConnector>
+        <noMoreValuesConnector><targetReference>Save_Changes</targetReference></noMoreValuesConnector>
+    </loops>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>110</locationX>
+        <locationY>0</locationY>
+        <connector><targetReference>Each_Account</targetReference></connector>
+    </start>
+    <status>Active</status>
+    <variables>
+        <name>recordsIn</name>
+        <dataType>SObject</dataType>
+        <isCollection>true</isCollection>
+        <isInput>true</isInput>
+        <isOutput>false</isOutput>
+        <objectType>Account</objectType>
+    </variables>
+    <variables>
+        <name>changedAccounts</name>
+        <dataType>SObject</dataType>
+        <isCollection>true</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+        <objectType>Account</objectType>
+    </variables>
+</Flow>

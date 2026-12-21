@@ -1,0 +1,11 @@
+<template>
+    <label>{label}<input type="text" autocomplete="off" placeholder={placeholder} value={display} onfocus={begin} onblur={end} oninput={search} onkeydown={keydown} aria-expanded={open} role="combobox" aria-controls="choices"/></label>
+    <template lwc:if={open}>
+        <div id="choices" role="listbox" aria-label={label} onmousedown={hold}>
+            <template for:each={choices} for:item="c">
+                <button key={c.value} type="button" class={c.styleName} role="option" tabindex="-1" data-key={c.value} onclick={pick}>{c.label}</button>
+            </template>
+            <template lwc:if={empty}><p>No matches</p></template>
+        </div>
+    </template>
+</template>

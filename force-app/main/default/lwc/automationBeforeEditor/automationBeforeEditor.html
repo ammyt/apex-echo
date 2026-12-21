@@ -1,0 +1,30 @@
+<template>
+    <div class="slds-p-around_small">
+        <template lwc:if={reading}>
+            <h3 class="slds-text-heading_small">Get records related to a collection</h3>
+            <p class="slds-m-vertical_small">For example, find Contacts whose Account ID matches any ID in recordsIn.</p>
+            <lightning-combobox required name="targetObject" label="Object to get" options={objects} value={target} onchange={change}></lightning-combobox>
+            <lightning-combobox required name="matchField" label="Match this field" options={targetKeys} value={matchField} onchange={change}></lightning-combobox>
+            <p class="slds-m-top_small">In the values from</p>
+        </template>
+        <template lwc:else>
+            <h3 class="slds-text-heading_small">Change records before save</h3>
+            <p class="slds-m-vertical_small">Add every loop item to a collection in its original order, including unchanged items. Place this action after the loop. No additional save occurs.</p>
+        </template>
+        <lightning-combobox required name="records" label="Record collection variable" options={collections} value={resource} onchange={change}></lightning-combobox>
+        <template lwc:if={reading}>
+            <lightning-combobox required name="sourceField" label="Use values from this field" options={sourceKeys} value={sourceField} onchange={change}></lightning-combobox>
+        </template>
+        <template lwc:if={showFields}>
+            <lightning-dual-listbox required name="fields" label={label} source-label="Available" selected-label="Selected" options={options} value={selected} onchange={change}></lightning-dual-listbox>
+        </template>
+        <template lwc:if={reading}>
+            <template lwc:if={sortable}>
+                <lightning-combobox name="sorting" label="Sort records" options={sorts} value={sorting} onchange={change}></lightning-combobox>
+            </template>
+            <lightning-input name="maxRows" type="number" label="Maximum records across this collection" min="1" max="50000" step="1" value={maxRows} onchange={change}></lightning-input>
+            <p class="slds-m-top_small">Use the action’s Records collection in the next element. ID and the matching field are included automatically.</p>
+        </template>
+        <p class="slds-text-color_error" role="alert">{error} {validation}</p>
+    </div>
+</template>

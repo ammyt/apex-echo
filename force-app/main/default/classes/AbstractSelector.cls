@@ -1,4 +1,16 @@
 public abstract class AbstractSelector implements ISelector {
+    private SelectorSource source;
+    private List<String> conditions = new List<String>();
+    private String projection;
+    private String sortField;
+
+    // Explicit injection overrides the current store for this builder.
+    public ISelector usingSource(SelectorSource alternate) {
+        Assert.isNotNull(alternate);
+        source = alternate;
+        return this;
+    }
+
     protected String query;
     protected Integer limitValue;
     protected Map<String, Object> bindParams;
@@ -28,6 +40,7 @@ public abstract class AbstractSelector implements ISelector {
     }
 
     protected String generateQueryString(String fields) {
+        projection = fields;
         return 'SELECT ' + fields + ' FROM ' + getSObjectType().getDescribe().getName();
     }
     
@@ -39,6 +52,7 @@ public abstract class AbstractSelector implements ISelector {
     
     // Method implementations for ISelector interface
     public ISelector filter(String condition) {
+        conditions.add(condition);
         if (this.query.contains('WHERE')) {
             this.query += ' AND ' + condition;
         } else {
@@ -48,13 +62,14 @@ public abstract class AbstractSelector implements ISelector {
     }
     
     public ISelector orderBy(String field) {
+        sortField = field;
         this.query += ' ORDER BY ' + field;
         return this;
     }
     
     public ISelector setLimit(Integer limitRecords) {
         this.limitValue = limitRecords;
-        this.query += ' LIMIT ' + limitRecords.toString();
+        this.query += ' LIMIT ' + String.valueOf(limitRecords);
         return this;
     }
     
@@ -65,13 +80,11 @@ public abstract class AbstractSelector implements ISelector {
     
     public Object executeQuery() {
         List<SObject> results;
-        // Check if bindParams is not empty to decide which query method to use
-        if (!this.bindParams.isEmpty()) {
-            // Use the custom query method with bind parameters
-            results = Database.queryWithBinds(this.query, bindParams, AccessLevel.SYSTEM_MODE);
+        SelectorSource provider = source == null ? DataStore.current().source() : source;
+        if (provider != null) {
+            results = provider.fetchRows(objectAPIName, projection, conditions, bindParams, sortField, limitValue);
         } else {
-            // Fallback to the standard query method if no bind parameters are present
-            results = Database.query(this.query);
+            results = Database.queryWithBinds(this.query, bindParams, AccessLevel.USER_MODE);
         }
 
         // Handle the limit value logic as before
