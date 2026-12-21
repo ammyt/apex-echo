@@ -13,41 +13,40 @@
                 separately. Check Flow Trigger Explorer for those. In-memory tests skip them.
             </div>
         </template>
-        <template lwc:if={browsing}>
-            <div class="scope">
+        <div class="scope">
                 <svg class="object" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V5h9v14M14 10h5v9M3 19h18M8 9h3M8 12h3M9 19v-3"/></svg>
                 <span>When {article}</span>
-                <select aria-label="Object" onchange={changeObject}>
+                <select disabled={scopeLocked} aria-label="Object" onchange={changeObject}>
                     <template for:each={objects} for:item="option">
                         <option key={option.value} value={option.value} selected={option.selected}>{option.label}</option>
                     </template>
                 </select>
                 <span>record is</span>
-                <select aria-label="Operation" onchange={changeOp}>
+                <select disabled={scopeLocked} aria-label="Operation" onchange={changeOp}>
                     <template for:each={events} for:item="option">
                         <option key={option.value} value={option.value} selected={option.selected}>{option.label}</option>
                     </template>
                 </select>
                 <span class="divider"></span>
-                <button class="tool" title="Reload registry" aria-label="Reload registry" onclick={load} disabled={loading}>
+                <button class="tool" title="Reload registry" aria-label="Reload registry" onclick={load} disabled={scopeLocked}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6"/></svg>
                 </button>
                 <button class="tool" title="Filter actions" aria-label="Filter actions" aria-expanded={filtersOpen} onclick={toggleFilters}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>
                 </button>
             </div>
-        </template>
+        <div class={workspaceClass}>
         <main>
             <template lwc:if={jobId}>
                 <div class="notice" role="status">
                     <strong>Deployment submitted · {jobId}</strong>
                     <p>Check <a href="/lightning/setup/DeployStatus/home" target="_blank" rel="noopener">Deployment Status</a> for the result. The list still shows the last loaded version.</p>
-                    <button class="outline" onclick={acknowledge}>Reload after checking</button>
+                    <button class="outline" disabled={scopeLocked} onclick={acknowledge}>Reload after checking</button>
                 </div>
             </template>
-            <template lwc:if={error}><p class="bad" role="alert">{error}</p></template>
+            <template lwc:if={loadError}><p class="bad" role="alert">{error}</p></template>
             <template lwc:if={loading}><p role="status">Loading registry…</p></template>
-            <template lwc:elseif={browsing}>
+            <template lwc:else>
                 <template lwc:if={filtersOpen}>
                     <div class="filters">
                         <input type="search" placeholder="Search actions or implementations" aria-label="Search actions" value={query} oninput={changeQuery}/>
@@ -80,13 +79,13 @@
                                 </button>
                                 <div class="actions">
                                     <button class="outline" data-stage={stage.key} onclick={order} disabled={stage.noOrder}>Edit order</button>
-                                    <button class="outline" data-stage={stage.key} onclick={create}>{stage.createLabel}</button>
+                                    <button class="outline" data-stage={stage.key} onclick={create} disabled={busy}>{stage.createLabel}</button>
                                 </div>
                             </div>
                             <template lwc:if={stage.expanded}>
                                 <template lwc:if={stage.empty}><p class="empty">{stage.emptyText}</p></template>
                                 <template for:each={stage.rows} for:item="item">
-                                    <button key={item.DeveloperName} class="actionRow" data-name={item.DeveloperName} onclick={select}>
+                                    <button key={item.DeveloperName} class="actionRow" aria-current={item.selected} data-name={item.DeveloperName} onclick={select} disabled={busy}>
                                         <span class="rank" title="Execution order">{item.ExecutionOrder__c}</span>
                                         <span class="identity"><b>{item.label}</b><span class="sub">{item.target}</span></span>
                                         <span class={item.kindClass}>{item.kindLabel}</span>
@@ -100,34 +99,59 @@
                 </template>
                 <p class="footnote">Registry actions only. Native record-triggered Flows appear in Salesforce Flow Trigger Explorer.</p>
             </template>
-            <template lwc:else>
-                <button class="link back" onclick={back}>← Back to {objectName} · {eventLabel}</button>
-                <section class="card editor">
-                    <h2 tabindex="-1">{editorTitle}</h2>
-                    <p class="hint">Validate your changes before exporting XML or deploying to this org.</p>
+        </main>
+        <template lwc:if={editing}>
+            <aside class="editor" aria-label="Registration editor" onkeydown={onKey}>
+                <header class="drawerHead">
+                    <div>
+                        <h2 tabindex="-1">{editorTitle}</h2>
+                        <p>{subtitle}</p>
+                    </div>
+                    <button class="close" aria-label="Close editor" title="Close editor" onclick={back} disabled={busy}>
+                        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+                    </button>
+                </header>
+                <div class="body">
                     <template lwc:if={confirmClose}>
                         <div class="confirm" role="alert">
                             Discard this draft?
                             <button class="outline" onclick={discard}>Discard</button>
-                            <button class="outline" onclick={keep}>Keep editing</button>
+                            <button class="outline keep" onclick={keep}>Keep editing</button>
                         </div>
                     </template>
-                    <template lwc:if={ordering}>
+                    <template lwc:if={reviewing}>
+                        <button class="link" onclick={cancelDeploy} disabled={busy}>← Back to editing</button>
+                        <h3>Review changes</h3>
+                        <p class="hint" role="status">{message}</p>
+                        <template for:each={reviewRows} for:item="row">
+                            <div key={row.DeveloperName} class="reviewRow">
+                                <strong>{row.MasterLabel}</strong>
+                                <p>{row.DeveloperName}</p>
+                                <p>{row.details}</p>
+                                <p>{row.target}</p>
+                                <button class="link" data-name={row.DeveloperName} onclick={exportRow} disabled={busy}>Download XML</button>
+                            </div>
+                        </template>
+                        <template lwc:if={canDeploy}>
+                            <p class="notice">Deploying updates this org’s custom metadata. Active changes affect matching saves after deployment succeeds. Git stays unchanged.</p>
+                        </template>
+                        <template lwc:else>
+                            <p class="notice">Add the XML to your project under customMetadata. Direct deployment requires the Automation Registry Deployer permission set.</p>
+                        </template>
+                    </template>
+                    <template lwc:elseif={ordering}>
                         <p class="hint">All actions in this stage are shown. Set the numbers, then validate the sequence. Ties run by developer name.</p>
                         <template for:each={orderRows} for:item="r">
                             <div key={r.DeveloperName} class="orderRow">
                                 <label><span>{r.DeveloperName}</span>
                                     <input type="number" step="1" min="0" max="999999" required value={r.ExecutionOrder__c} data-name={r.DeveloperName} disabled={busy} oninput={editOrder}/>
                                 </label>
-                                <button class="outline" data-name={r.DeveloperName} onclick={exportOrder} disabled={r.blocked}>Export XML</button>
                             </div>
                         </template>
-                        <div class="actions bottom">
-                            <button class="primary" onclick={validateOrder} disabled={busy}>Validate order</button>
-                        </div>
                     </template>
                     <template lwc:else>
                         <fieldset disabled={busy}>
+                        <h3>Registration</h3>
                         <div class="grid">
                             <lightning-input label="Developer name" name="DeveloperName" value={draft.DeveloperName} disabled={existing} required pattern="[A-Za-z][A-Za-z0-9_]*" max-length="40" onchange={edit}></lightning-input>
                             <lightning-input label="Label" name="MasterLabel" value={draft.MasterLabel} required max-length="40" onchange={edit}></lightning-input>
@@ -138,6 +162,7 @@
                             <lightning-input type="number" label="Execution order" name="ExecutionOrder__c" value={draft.ExecutionOrder__c} required min="0" max="999999" step="1" onchange={edit}></lightning-input>
                             <lightning-input type="checkbox" class="flag" label="Active" name="Active__c" checked={draft.Active__c} onchange={edit}></lightning-input>
                         </div>
+                        <h3>Conditions and action</h3>
                         <details class="guide"><summary>Formula examples and limits</summary>
                             <p>255 characters each. Use double quotes. Parent fields allow three hops and five distinct links per formula. Each populated link costs a bulk read.</p>
                             <code>AND(ISCHANGED(Name), PRIORVALUE(Name) = "Acme")</code>
@@ -161,30 +186,24 @@
                         </template>
                         <lightning-input label="Bypass custom permission (optional)" name="BypassPermission__c" value={draft.BypassPermission__c} onchange={edit}></lightning-input>
                         </fieldset>
-                        <div class="toolbar bottom">
-                            <lightning-button variant="brand" label="Validate draft" onclick={validate} disabled={busy}></lightning-button>
-                            <lightning-button label="Export XML" onclick={download} disabled={blocked}></lightning-button>
-                        </div>
-                        <template lwc:if={valid}><p class="hint">{fileName}</p></template>
                     </template>
-                    <p role="status">{message}</p>
-                    <template lwc:if={canDeploy}>
-                        <template lwc:if={reviewing}>
-                            <div class="notice">
-                                <strong>Deploy these registrations to this org?</strong>
-                                <p>{reviewText}</p>
-                                <p>Active changes affect matching saves once deployment succeeds. This changes custom metadata and does not update Git.</p>
-                                <button class="primary" onclick={submitDeploy} disabled={blocked}>Confirm deployment</button>
-                                <button class="outline" onclick={cancelDeploy}>Cancel</button>
-                            </div>
+                </div>
+                <footer lwc:if={showFooter}>
+                    <template lwc:if={error}><p class="bad" role="alert">{error}</p></template>
+                    <template lwc:if={reviewing}>
+                        <template lwc:if={canDeploy}>
+                            <button class="primary" onclick={submitDeploy} disabled={blocked}>{deployLabel}</button>
                         </template>
                         <template lwc:else>
-                            <button class="primary" onclick={reviewDeploy} disabled={blocked}>Review deployment</button>
+                            <button class="outline" onclick={back}>Close</button>
                         </template>
                     </template>
-                    <template lwc:else><p class="hint">Direct deployment requires the Automation Registry Deployer permission set.</p></template>
-                </section>
-            </template>
-        </main>
+                    <template lwc:else>
+                        <button class="primary" onclick={review} disabled={busy}>{reviewLabel}</button>
+                    </template>
+                </footer>
+            </aside>
+        </template>
+        </div>
     </div>
 </template>

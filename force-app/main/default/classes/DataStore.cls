@@ -6,9 +6,21 @@ public inherited sharing class DataStore {
         return selected == null ? NATIVE_STORE : selected;
     }
     private class PlatformStore implements IDataStore {
-        public void insertRecords(List<SObject> rows) { insert as user rows; }
-        public void updateRecords(List<SObject> rows) { update as user rows; }
-        public void deleteRecords(List<SObject> rows) { delete as user rows; }
+        public void insertRecords(List<SObject> rows) {
+            AutomationCache.clear();
+            try { insert as user rows; }
+            finally { AutomationCache.clear(); }
+        }
+        public void updateRecords(List<SObject> rows) {
+            AutomationCache.clear();
+            try { update as user rows; }
+            finally { AutomationCache.clear(); }
+        }
+        public void deleteRecords(List<SObject> rows) {
+            AutomationCache.clear();
+            try { delete as user rows; }
+            finally { AutomationCache.clear(); }
+        }
         public SelectorSource source() { return null; }
     }
 }

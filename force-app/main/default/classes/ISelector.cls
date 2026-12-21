@@ -4,5 +4,7 @@ public interface ISelector {
     ISelector setLimit(Integer limitRecords);
     ISelector bindParams(Map<String, Object> params);
     String toSOQL();
+    ISelector withoutCache();
+    ISelector refreshCache();
     Object executeQuery();
 }

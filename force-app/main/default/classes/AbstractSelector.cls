@@ -3,6 +3,19 @@ public abstract class AbstractSelector implements ISelector {
     private List<String> conditions = new List<String>();
     private String projection;
     private String sortField;
+    private Boolean bypassCache=false;
+    private Boolean forceRead=false;
+
+    public ISelector withoutCache() {
+        bypassCache=true;
+        forceRead=false;
+        return this;
+    }
+    public ISelector refreshCache() {
+        bypassCache=false;
+        forceRead=true;
+        return this;
+    }
 
     // Explicit injection overrides the current store for this builder.
     public ISelector usingSource(SelectorSource alternate) {
@@ -30,13 +43,7 @@ public abstract class AbstractSelector implements ISelector {
     
     // Dynamically generate the SOQL query string based on the SObject type
     private String generateQueryString() {
-        List<String> fieldNames = new List<String>();
-        // Corrected: Access fields through getDescribe()
-        Map<String, Schema.SObjectField> fieldMap = this.getSObjectType().getDescribe().fields.getMap();
-        for (String fieldName : fieldMap.keySet()) {
-            fieldNames.add(fieldName);
-        }
-        return 'SELECT ' + String.join(fieldNames, ',') + ' FROM ' + getSObjectType().getDescribe().getName();
+        return 'SELECT ' + SelectorDescribe.defaultProjection(objectAPIName) + ' FROM ' + getSObjectType().getDescribe().getName();
     }
 
     protected String generateQueryString(String fields) {
@@ -46,7 +53,7 @@ public abstract class AbstractSelector implements ISelector {
     
     
     private Schema.SObjectType getSObjectType() {
-        return Schema.getGlobalDescribe().get(this.objectAPIName);
+        return SelectorDescribe.resolve(this.objectAPIName);
     }
 	
     
@@ -80,6 +87,14 @@ public abstract class AbstractSelector implements ISelector {
     
     public Object executeQuery() {
         List<SObject> results;
+        // Injected sources and arbitrary SOQL always execute unchanged. Verify the
+        // actual query too, since subclasses can customize the protected query.
+        if (!bypassCache && source==null && sortField==null && limitValue==null &&
+            projection!=null && conditions.size()==1 &&
+            query.equals('SELECT '+projection+' FROM '+getSObjectType().getDescribe().getName()+' WHERE '+conditions[0])) {
+            results=AutomationCache.tryRead(objectAPIName,projection,conditions,bindParams,forceRead);
+            if (results!=null) return results;
+        }
         SelectorSource provider = source == null ? DataStore.current().source() : source;
         if (provider != null) {
             results = provider.fetchRows(objectAPIName, projection, conditions, bindParams, sortField, limitValue);

@@ -49,25 +49,52 @@ export default class AutomationConsole extends LightningElement {
         return this.ordering ? this.orderRows.filter(r=>Object.prototype.hasOwnProperty.call(this.changes,r.DeveloperName)).map(toDraft)
             : this.draft ? [toDraft(this.draft)] : [];
     }
-    get reviewText() {
-        return this.submittedRows.map(r=>r.DeveloperName+' · '+r.ObjectName__c+' '+r.Operation__c+' '+r.Stage__c+
-            ' · '+r.ExecutionOrder__c+' · '+(r.Active__c?'Active':'Inactive')).join(' / ');
+    get showFooter() { return !this.confirmClose; }
+    get editing() { return !!(this.draft || this.ordering); }
+    get scopeLocked() { return this.loading || this.editing || this.busy; }
+    get loadError() { return this.editing ? '' : this.error; }
+    get workspaceClass() { return this.editing ? 'workspace split' : 'workspace'; }
+    get subtitle() {
+        if(this.ordering) return this.objectName+' · '+this.eventLabel;
+        return [this.draft.ObjectName__c,eventNames[this.draft.Operation__c],kindNames[this.draft.ActionType__c]].join(' · ');
     }
-    reviewDeploy() { if(!this.blocked) { this.confirmClose=false; this.reviewing=true; } }
-    cancelDeploy() { this.reviewing=false; }
+    get reviewLabel() { return this.busy ? 'Validating…' : 'Review changes'; }
+    get deployLabel() { return this.busy ? 'Submitting…' : 'Deploy to this org'; }
+    get reviewRows() {
+        return this.submittedRows.sort(byOrder).map(r=>({
+            ...r,
+            details:[r.ObjectName__c,r.Operation__c,r.Stage__c,'Order '+r.ExecutionOrder__c,r.Active__c?'Active':'Inactive'].join(' · '),
+            target:r.FlowName__c || r.ApexClass__c || r.Formula__c
+        }));
+    }
+    async review() {
+        if(this.busy) return;
+        if(this.ordering) await this.validateOrder();
+        else await this.validate();
+        if(!this.blocked) {
+            this.reviewing=true;
+            this.focusEditor();
+        }
+    }
+    cancelDeploy() { this.reviewing=false; this.error=''; this.focusEditor(); }
+    onKey(e) {
+        if(e.key!=='Escape' || this.busy || e.defaultPrevented) return;
+        if(this.confirmClose) this.keep();
+        else if(this.reviewing) this.cancelDeploy();
+        else this.back();
+    }
     async submitDeploy() {
         if(this.blocked || !this.reviewing || !this.canDeploy) return;
         const rows=this.submittedRows;
         const originals=this.items.filter(a=>rows.some(r=>r.DeveloperName===a.DeveloperName)).map(toDraft);
         this.busy=true;
         this.error='';
-        this.reviewing=false;
         try {
             this.jobId=await deployRegistry({payload:JSON.stringify(rows),baselineJson:JSON.stringify(originals)});
             this.objectName=rows[0].ObjectName__c;
             this.operation=rows[0].Operation__c;
             this.clearFilters();
-            this.discard();
+            this.closeEditor();
         } catch(e) { this.error=e.body?.message||e.message; }
         finally { this.busy=false; }
     }
@@ -97,7 +124,6 @@ export default class AutomationConsole extends LightningElement {
         return [asOption('','All types',this.kind),...Object.keys(kindNames).map(k=>asOption(k,kindNames[k],this.kind))];
     }
     get statuses() { return ['','Active','Inactive'].map(s=>asOption(s,s||'All statuses',this.status)); }
-    get browsing() { return !this.draft && !this.ordering; }
     get filtered() { return !!(this.query.trim() || this.status || this.kind); }
     get scoped() {
         return this.items.filter(a=>a.ObjectName__c===this.objectName && a.Operation__c===this.operation);
@@ -128,7 +154,7 @@ export default class AutomationConsole extends LightningElement {
         const scoped=this.scoped;
         return this.applicable.map((key,i)=>{
             const rows=visible.filter(a=>a.Stage__c===key).map(a=>({
-                ...a,label:a.MasterLabel || a.Label || a.DeveloperName,
+                ...a,selected:this.existing && this.draft?.DeveloperName===a.DeveloperName?'true':'false',label:a.MasterLabel || a.Label || a.DeveloperName,
                 target:a.ActionType__c==='FLOW'?a.FlowName__c:a.ActionType__c==='APEX'?a.ApexClass__c:a.ErrorMessage__c,
                 state:a.Active__c?'Active':'Inactive',stateClass:a.Active__c?'state on':'state',
                 kindClass:'kind '+a.ActionType__c.toLowerCase(),kindLabel:kindNames[a.ActionType__c]
@@ -136,7 +162,7 @@ export default class AutomationConsole extends LightningElement {
             const total=scoped.filter(a=>a.Stage__c===key).length;
             return {key,rows,connector:i>0,title:(i+1)+'. '+this.stageTitle(key),expanded:!this.collapsed.includes(key),
                 detail:rows.length+(rows.length===1?' action':' actions')+' · Sorted by execution order',
-                noOrder:!total,empty:!rows.length,emptyText:total?'No matching actions':'No actions registered',
+                noOrder:!total || this.busy,empty:!rows.length,emptyText:total?'No matching actions':'No actions registered',
                 createLabel:key==='VALIDATION'?'New rule':'New action'};
         });
     }
@@ -158,53 +184,83 @@ export default class AutomationConsole extends LightningElement {
     get isValidation() { return this.draft?.ActionType__c === 'VALIDATION'; }
     get isApex() { return this.draft?.ActionType__c === 'APEX'; }
     get blocked() { return !this.valid || this.busy; }
-    get fileName() { return 'AutomationAction.' + this.draft.DeveloperName + '.md-meta.xml'; }
     get editorTitle() {
         if(this.ordering) return 'Edit order · '+this.stageTitle(this.ordering);
         return this.existing ? this.draft.DeveloperName : 'New registration';
     }
-    reset() { this.reviewing=false; this.valid=false; this.message=''; this.error=''; this.confirmClose=false; }
+    exported=new Set();
+    pending;
+    opener;
+    reset() {
+        this.pending=undefined;
+        this.reviewing=false;
+        this.exported.clear();
+        this.valid=false;
+        this.message='';
+        this.error='';
+        this.confirmClose=false;
+    }
     focusEditor() { this.needsFocus=true; }
     renderedCallback() {
         if(this.needsFocus){
             this.needsFocus=false;
-            this.template.querySelector('h2')?.focus();
+            const body=this.template.querySelector('.body');
+            if(body) body.scrollTop=0;
+            const target=this.template.querySelector(this.confirmClose?'.keep':'h2');
+            if(target) target.focus({preventScroll:true});
+            else if(this.opener?.isConnected) this.opener.focus({preventScroll:true});
+            else this.template.querySelector('.scope select')?.focus();
         }
     }
-    select(e) {
-        this.reset();
-        this.existing=true;
-        this.draft=toDraft(this.items.find(a=>a.DeveloperName===e.currentTarget.dataset.name));
-        this.focusEditor();
-    }
-    create(e) {
-        this.reset();
-        this.existing=false;
-        const phase=e.currentTarget.dataset.stage;
-        const highest=this.scoped.filter(a=>a.Stage__c===phase).reduce((max,a)=>Math.max(max,a.ExecutionOrder__c),0);
-        this.draft={ObjectName__c:this.objectName,Operation__c:this.operation,Stage__c:phase,
-            ActionType__c:phase==='VALIDATION'?'VALIDATION':'APEX',
-            ExecutionOrder__c:Math.min(999999,highest+10),Active__c:false,IncludePrior__c:false};
-        this.focusEditor();
+    select(e) { this.open('select',e.currentTarget); }
+    create(e) { this.open('create',e.currentTarget); }
+    order(e) { this.open('order',e.currentTarget); }
+    open(mode,button) {
+        if(this.busy) return;
+        const {stage,name}=button.dataset;
+        if(mode==='select' && this.existing && this.draft?.DeveloperName===name) {
+            this.template.querySelector('h2')?.focus();
+            return;
+        }
+        if(this.dirty) {
+            this.pending={mode,button};
+            this.confirmClose=true;
+            this.focusEditor();
+            return;
+        }
+        this.closeEditor();
+        this.opener=button;
+        if(mode==='order') this.ordering=stage;
+        else if(mode==='select') {
+            this.existing=true;
+            this.draft=toDraft(this.items.find(a=>a.DeveloperName===name));
+        } else {
+            const highest=this.scoped.filter(a=>a.Stage__c===stage).reduce((max,a)=>Math.max(max,a.ExecutionOrder__c),0);
+            this.draft={ObjectName__c:this.objectName,Operation__c:this.operation,Stage__c:stage,
+                ActionType__c:stage==='VALIDATION'?'VALIDATION':'APEX',
+                ExecutionOrder__c:Math.min(999999,highest+10),Active__c:false,IncludePrior__c:false};
+        }
     }
     back() {
         if(this.busy) return;
-        this.reviewing=false;
-        if(this.dirty) this.confirmClose=true;
-        else this.discard();
+        this.pending=undefined;
+        if(this.dirty) { this.confirmClose=true; this.focusEditor(); }
+        else this.closeEditor();
     }
-    keep() { this.confirmClose=false; }
+    keep() { this.pending=undefined; this.confirmClose=false; this.focusEditor(); }
     discard() {
-        this.reset(); this.draft=undefined; this.ordering=''; this.changes={}; this.dirty=false;
+        const next=this.pending;
+        this.closeEditor();
+        if(next) this.open(next.mode,next.button);
     }
-    order(e) {
-        this.reset(); this.ordering=e.currentTarget.dataset.stage; this.focusEditor();
+    closeEditor() {
+        this.reset(); this.draft=undefined; this.existing=false; this.ordering=''; this.changes={}; this.dirty=false;
+        this.focusEditor();
     }
     get orderRows() {
         return this.scoped.filter(a=>a.Stage__c===this.ordering).map(a=>{
             const changed=Object.prototype.hasOwnProperty.call(this.changes,a.DeveloperName);
-            return {...a,ExecutionOrder__c:changed?this.changes[a.DeveloperName]:a.ExecutionOrder__c,
-                blocked:this.blocked||!changed};
+            return {...a,ExecutionOrder__c:changed?this.changes[a.DeveloperName]:a.ExecutionOrder__c};
         });
     }
     editOrder(e) {
@@ -221,7 +277,7 @@ export default class AutomationConsole extends LightningElement {
         this.reset();
         if(![...this.template.querySelectorAll('.orderRow input')].map(i=>i.reportValidity()).every(Boolean)) return;
         const snapshot=this.changes;
-        if(!this.dirty) { this.message='Change at least one execution order first.'; return; }
+        if(!Object.keys(this.changes).length) { this.error='Change at least one execution order first.'; return; }
         this.busy=true;
         try {
             const rows=this.orderRows;
@@ -238,11 +294,17 @@ export default class AutomationConsole extends LightningElement {
         } catch(e) { if(this.changes===snapshot) this.error=e.body?.message||e.message; }
         finally { this.busy=false; }
     }
-    exportOrder(e) {
-        const row=this.orderRows.find(a=>a.DeveloperName===e.currentTarget.dataset.name);
-        if(row && !row.blocked) this.exportXml(toDraft(row));
+    exportRow(e) {
+        if(this.blocked || !this.reviewing) return;
+        const row=this.submittedRows.find(a=>a.DeveloperName===e.currentTarget.dataset.name);
+        if(row) {
+            this.exportXml(row);
+            this.exported.add(row.DeveloperName);
+            if(this.submittedRows.every(r=>this.exported.has(r.DeveloperName))) this.dirty=false;
+        }
     }
     edit(e) {
+        if(this.busy) return;
         this.reset();
         this.dirty = true;
         const t = e.target;
@@ -259,7 +321,8 @@ export default class AutomationConsole extends LightningElement {
         this.reset();
         const controls = [...this.template.querySelectorAll('lightning-input, lightning-combobox, lightning-textarea')];
         controls.forEach(c => c.reportValidity());
-        if (controls.some(c => c.validity && !c.validity.valid)) return;
+        const invalid=controls.find(c => c.validity && !c.validity.valid);
+        if(invalid) { invalid.focus(); return; }
         const draft = this.draft;
         if (!this.existing && this.items.some(a => a.DeveloperName.toLowerCase() === draft.DeveloperName.toLowerCase())) {
             this.error = 'That developer name already exists.'; return;
@@ -271,12 +334,6 @@ export default class AutomationConsole extends LightningElement {
             if (this.draft === draft) { this.message = message; this.valid = true; }
         } catch (e) { this.error = e.body?.message || e.message; }
         finally { this.busy = false; }
-    }
-    download() {
-        if (!this.blocked) {
-            this.exportXml(this.draft);
-            this.dirty=false;
-        }
     }
     exportXml(draft) {
         const lines = ['<?xml version="1.0" encoding="UTF-8"?>',

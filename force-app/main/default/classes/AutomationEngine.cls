@@ -76,6 +76,14 @@ public inherited sharing class AutomationEngine {
         String op = Trigger.isInsert ? 'INSERT' : Trigger.isUpdate ? 'UPDATE' :
             Trigger.isDelete ? 'DELETE' : 'UNDELETE';
         List<SObject> rows = Trigger.isDelete ? Trigger.old : Trigger.new;
+        AutomationCache.clear();
+        try {
+            dispatchTriggerRows(op,rows);
+        } finally {
+            AutomationCache.clear();
+        }
+    }
+    private static void dispatchTriggerRows(String op,List<SObject> rows) {
         if (Trigger.isBefore) {
             dispatch(op,'BEFORE',rows,Trigger.oldMap);
             dispatch(op,'VALIDATION',rows,Trigger.oldMap);
@@ -91,18 +99,37 @@ public inherited sharing class AutomationEngine {
         depth++;
         try {
             String api = rows[0].getSObjectType().getDescribe().getName();
+            List<AutomationAction__mdt> enabledActions=new List<AutomationAction__mdt>();
             for (AutomationAction__mdt a : actions(api,op,phase)) {
                 if (disabledNames.contains(a.DeveloperName) || disabledTypes.contains(a.ActionType__c) ||
                     (onlyNames != null && !onlyNames.contains(a.DeveloperName))) continue;
                 if (String.isNotBlank(a.BypassPermission__c) &&
                     FeatureManagement.checkPermission(a.BypassPermission__c)) continue;
+                enabledActions.add(a);
+            }
+            // Only validation is read-only. Merge guaranteed reads, leaving gated
+            // rejection formulas lazy so skipped rows never fetch extra parents.
+            List<SObject> prepared;
+            if (phase=='VALIDATION' && enabledActions.size()>1 && AutomationCache.isEnabled()) {
+                RegistryParents batch=new RegistryParents(rows[0].getSObjectType());
+                for (AutomationAction__mdt actionRow : enabledActions) {
+                    String expression=String.isBlank(actionRow.EntryCondition__c) ?
+                        actionRow.Formula__c : actionRow.EntryCondition__c;
+                    if (String.isNotBlank(expression)) RegistryFormula.plan(api,op,expression).collectParents(batch);
+                }
+                if (batch.edges()>0) prepared=batch.prepare(rows);
+            }
+            for (AutomationAction__mdt a : enabledActions) {
                 if (!checked.contains(a.DeveloperName)) {
                     validateAction(a);
                     checked.add(a.DeveloperName);
                 }
                 List<SObject> selected = new List<SObject>();
-                List<Boolean> eligible = String.isBlank(a.EntryCondition__c) ? null :
-                    RegistryFormula.plan(api,op,a.EntryCondition__c).evaluateRows(rows,prior);
+                List<Boolean> eligible;
+                if (String.isNotBlank(a.EntryCondition__c)) {
+                    RegistryFormula entryPlan=RegistryFormula.plan(api,op,a.EntryCondition__c);
+                    eligible=prepared==null ? entryPlan.evaluateRows(rows,prior) : entryPlan.evaluatePrepared(prepared,prior);
+                }
                 for (Integer idx=0;idx<rows.size();idx++) {
                     SObject row = rows[idx];
                     if (row.hasErrors() && phase != 'VALIDATION') continue;
@@ -119,7 +146,9 @@ public inherited sharing class AutomationEngine {
                 } else if (a.ActionType__c == 'FLOW') {
                     AutomationFlow.run(a,ctx);
                 } else {
-                    List<Boolean> rejected = RegistryFormula.plan(api,op,a.Formula__c).evaluateRows(selected,prior);
+                    RegistryFormula rulePlan=RegistryFormula.plan(api,op,a.Formula__c);
+                    List<Boolean> rejected=prepared!=null && eligible==null ?
+                        rulePlan.evaluatePrepared(prepared,prior) : rulePlan.evaluateRows(selected,prior);
                     for (Integer idx=0;idx<selected.size();idx++) {
                         SObject row = selected[idx];
                         if (!rejected[idx]) continue;

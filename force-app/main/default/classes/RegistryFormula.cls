@@ -13,6 +13,10 @@ public inherited sharing class RegistryFormula {
     private Type rowType;
     private String operation;
     private RegistryParents parents;
+    private Set<String> parentPaths=new Set<String>();
+    public void collectParents(RegistryParents batch) {
+        for (String path : parentPaths) batch.addPath(path);
+    }
     private List<String> pieces = new List<String>();
     private List<String> testFields = new List<String>();
     private List<FormulaEval.FormulaInstance> oldPredicates = new List<FormulaEval.FormulaInstance>();
@@ -75,6 +79,7 @@ public inherited sharing class RegistryFormula {
                 part += (op=='INSERT' ? 'TRUE' : 'FALSE');
             } else {
                 parents.addPath(word);
+                parentPaths.add(word);
                 part += word;
             }
         }
@@ -84,8 +89,11 @@ public inherited sharing class RegistryFormula {
         variants.put(sample,build(sample));
     }
     public List<Boolean> evaluateRows(List<SObject> rows,Map<Id,SObject> prior) {
+        return evaluatePrepared(parents.prepare(rows),prior);
+    }
+    public List<Boolean> evaluatePrepared(List<SObject> rows,Map<Id,SObject> prior) {
         List<Boolean> results = new List<Boolean>();
-        for (SObject item : parents.prepare(rows)) {
+        for (SObject item : rows) {
             SObject previous = operation=='UPDATE' && prior!=null ? prior.get(item.Id) : null;
             if (operation=='UPDATE' && !testFields.isEmpty() && previous==null) {
                 throw new AutomationEngine.ConfigurationException('Missing previous row on update');

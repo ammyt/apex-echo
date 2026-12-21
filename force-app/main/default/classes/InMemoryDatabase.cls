@@ -6,6 +6,11 @@ public class InMemoryDatabase implements IDataStore {
     private Integer serial = 0;
     private Integer queries, statements, affected;
     private Integer traceStart;
+    private Boolean priorCaching;
+    public void disableCaching() {
+        active();
+        AutomationCache.setEnabled(false);
+    }
     private Map<Id,SObject> assigned = new Map<Id,SObject>();
     private Integer nesting = 0;
     private InMemoryDatabase() {
@@ -17,11 +22,14 @@ public class InMemoryDatabase implements IDataStore {
     public static InMemoryDatabase start() {
         if (DataStore.selected != null) throw new MemoryException('Already started');
         InMemoryDatabase db = new InMemoryDatabase();
+        db.priorCaching=AutomationCache.isEnabled();
+        AutomationCache.clear();
         DataStore.selected = db;
         return db;
     }
     public void stop() {
         if (DataStore.selected !== this || nesting != 0) throw new MemoryException('Invalid scope');
+        AutomationCache.setEnabled(priorCaching);
         DataStore.selected = null;
         AutomationEngine.disabledNames.clear();
         AutomationEngine.disabledTypes.clear();
@@ -82,6 +90,7 @@ public class InMemoryDatabase implements IDataStore {
     private void write(String op, List<SObject> batch) {
         active();
         if (batch.isEmpty()) return;
+        AutomationCache.clear();
         Map<Id,SObject> prior = data;
         Set<Id> previouslyAssigned = assigned.keySet().clone();
         data = data.clone();
@@ -129,12 +138,14 @@ public class InMemoryDatabase implements IDataStore {
                     if (op == 'DELETE') data.remove(draft.Id);
                     else data.put(draft.Id,draft.clone(true,true,false,false));
                 }
+                AutomationCache.clear();
                 AutomationEngine.dispatch(op,'AFTER',working,oldMap);
                 checkRows(working);
             }
             assertNoDatabaseAccess();
             success = true;
         } finally {
+            AutomationCache.clear();
             nesting--;
             if (!success) {
                 data = prior;
