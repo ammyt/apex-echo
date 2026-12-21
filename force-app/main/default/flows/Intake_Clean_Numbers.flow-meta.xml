@@ -5,13 +5,13 @@
         <label>Update Triggering Records</label>
         <locationX>120</locationX>
         <locationY>490</locationY>
-        <actionName>AutomationBeforeSave</actionName>
+        <actionName>EchoBeforeSave</actionName>
         <actionType>apex</actionType>
         <dataTypeMappings><typeName>T__records</typeName><typeValue>Account</typeValue></dataTypeMappings>
         <flowTransactionModel>CurrentTransaction</flowTransactionModel>
         <inputParameters><name>fields</name><value><stringValue>AccountNumber</stringValue></value></inputParameters>
         <inputParameters><name>records</name><value><elementReference>changedAccounts</elementReference></value></inputParameters>
-        <nameSegment>AutomationBeforeSave</nameSegment>
+        <nameSegment>EchoBeforeSave</nameSegment>
     </actionCalls>
     <apiVersion>65.0</apiVersion>
     <assignments>

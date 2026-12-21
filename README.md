@@ -1,111 +1,56 @@
-# apex-selectors
-Optimizing SOQL queries with a selector framework.
+# Apex Echo · v3.6 Echo edition
 
-This is by no means a perfect tool, rather just something small I developed for myself to make SOQL queries a bit more maintainable. You are free to use this / make it better.
+Test the same registered Apex actions, validation rules and autolaunched Flows in a memory session or through Salesforce triggers. This source project uses the Echo API throughout. It contains no forwarding classes or deprecated aliases.
 
-## Usage
+## Install
 
-### Basic Query
+Use a fresh development org and replace my-dev-org with its alias. From the directory containing sfdx-project.json run
 
-```java
-List<Account> results = (List<Account>) Selector.of('Account').executeQuery();
+```bash
+sf project deploy start -d force-app -o my-dev-org --wait 30
+sf org assign permset -n Echo_Intake_User -o my-dev-org
+sf org assign permset -n Echo_Registry_Admin -o my-dev-org
+sf apex run test -o my-dev-org --class-names EchoMemoryTest --class-names EchoNativeTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
 ```
 
-### Query with Filters
+This is a breaking source replacement. Use the complete project in a new directory. Overlaying two source trees leaves obsolete files. Existing org metadata is not removed by deploying this project. The AccountAutomation and TaskAutomation trigger names are retained to update the two dispatchers in place. Earlier tests, metadata, permission assignments and inactive Flow versions can remain in an existing org. Start fresh for a clean install. Recreate any additional custom registrations under EchoAction__mdt.
 
-```java
-List<Account> results = (List<Account>) Selector.of('Account')
-    .filter('Id = :accountId')
-    .bindParams(new Map<String, Object> {
-        'accountId' => accountId
-    })
-    .executeQuery();
-```
+## Try it
 
-### Query with Order By
+Add this method to an Apex test class in the supplied project.
 
-```java
-List<Account> results = (List<Account>) Selector.of('Account')
-    .orderBy('Name')
-    .executeQuery();
-```
-
-### Query with Limit
-
-```java
-Account result = (Account) Selector.of('Account').setLimit(1).executeQuery();
-```
-
-### Query with Specific Fields
-
-```java
-Account result = (Account) Selector.of('Account').over('Name, Parent.Name')
-    .setLimit(1)
-    .executeQuery();
-```
-
-### Combining Multiple Options
-
-```java
-List<Account> results = (List<Account>) Selector.of('Account')
-    .over('Id, Name')
-    .filter('Name LIKE :name')
-    .bindParams(new Map<String, Object> {
-        'name' => '%Acme%'
-    })
-    .orderBy('Name DESC')
-    .setLimit(10)
-    .executeQuery();
-```
-
-## Old (Still Working)
-
-You can also create a class per Object, if this is your preferred flavor.
-
-### Implementation
-
-```java
-public class AccountSelector extends AbstractSelector {
-    // Constructor is private to control instantiation
-    private AccountSelector() {
-        super('Account');
-    }
-
-    private AccountSelector(String fields) {
-        super('Account', fields);
-    }
-
-    // Static factory method to instantiate AccountSelector
-    public static AccountSelector fetch() {
-        return new AccountSelector();
-    }
-
-    public static AccountSelector fetch(String fields) {
-        return new AccountSelector(fields);
-    }
+```apex
+@IsTest static void reviewWithoutWelcome() {
+    Echo db = Echo.start();
+    try {
+        db.disableAction('Welcome_Task');
+        Account a = new Account(Name='Acme', AccountNumber='ac- 42',
+            Managed_Intake__c=true);
+        CustomerService.onboard(new List<Account>{a});
+        Assert.areEqual('AC-42', db.findById(a.Id).get('AccountNumber'));
+        Assert.areEqual(1, db.count(Task.SObjectType));
+        db.assertNoDatabaseAccess();
+    } finally { db.stop(); }
 }
-
 ```
 
-### Usage
+Echo is a test-only implementation of IEchoStore. In production, call EchoStore.current() from services and ctx.store from actions. Use EchoSelector.of('Account').over('Id,Name') to read through the selected store. AccountAutomation and TaskAutomation invoke EchoEngine.fromTrigger() once per trigger phase. The memory store invokes the engine directly.
 
-```javascript
-List<Account> results = (List<Account>) AccountSelector.fetch().executeQuery();
+Use db.disable(Echo.ActionType.FLOW) for all registered Flows, db.disableStage('AFTER') for an entire stage, or db.enableOnly(new Set<String>{'Normalize_Number'}) for an allowlist. Call db.resetActions() to restore the normal action selection in that session. Catch Echo.RejectedException for failed validations and Echo.MemoryException for invalid memory operations. Native access from raw SOQL, DML or Flow elements bypasses the selected store.
 
-List<Account> results = (List<Account>) AccountSelector.fetch()
-            .filter('Id = :accountId')
-            .bindParams(new Map<String, Object> {
-                'accountId' => accountId
-            })
-            .executeQuery();
+## Build and administer
 
-List<Account> results = (List<Account>) AccountSelector.fetch()
-            .orderBy('Name')
-            .executeQuery();
+Open Echo Registry in the App Launcher. The drawer displays the registration under EchoAction__mdt. The Echo_Registry_Admin permission set grants management access. Direct deployment also requires Echo_Registry_Deployer. Exporting XML lets you keep the registration under version control.
 
-Account result = (Account) AccountSelector.fetch().setLimit(1).executeQuery();
+Choose an autolaunched Flow, expose recordsIn as a typed input collection, and use the Echo category in Flow Builder. Before save, apply selected fields with Echo - Update Triggering Records. Use Echo - Get Records and Echo - Create, Update or Delete Records for data access. For Apex actions implement IEchoAction.execute(EchoContext ctx).
 
-Account result = (Account) AccountSelector.fetch('Name, Parent.Name').setLimit(1).executeQuery();
+The two Intake Flows, AccountSelector, CustomerService, IntakeNormalize, IntakeReview, IntakeTaskNote, six registrations, the Account checkbox and the two native triggers demonstrate Account intake. Adapt the example and its tests together.
 
+See docs/api.md for the full reference and examples. The optional benchmarks live outside force-app and require separate deployment. Run them in an isolated development org with Developer Console closed and no verbose trace flags. Historical v3.6 results predate the rename.
+
+```bash
+sf project deploy start --metadata-dir benchmarks/cache35/metadata --single-package -o my-dev-org --wait 20
+sf project deploy start --metadata-dir benchmarks/cache36/metadata --single-package -o my-dev-org --wait 20
+python3 benchmarks/cache35/run.py -o my-dev-org --runs 3 --output benchmark-results/matrix
+python3 benchmarks/cache36/run.py -o my-dev-org --runs 3 --output benchmark-results/lookup
 ```
-

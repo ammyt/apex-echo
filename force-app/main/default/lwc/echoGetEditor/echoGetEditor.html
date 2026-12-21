@@ -1,0 +1,70 @@
+<template>
+ <div class="editor">
+  <c-echo-field-search name="targetObject" label="Object" placeholder="Search objects…" options={objects} value={target} onselection={change}></c-echo-field-search>
+  <template lwc:if={target}>
+   <lightning-combobox label="Records to search" name="scopeMode" value={mode} options={modes} onchange={change}></lightning-combobox>
+   <template lwc:if={related}>
+    <lightning-combobox label="Record collection" name="records" value={resource} options={collections} onchange={change}></lightning-combobox>
+    <div class="pair">
+     <c-echo-field-search name="matchField" label="Match this field" options={targetKeys} value={matchField} onselection={change}></c-echo-field-search>
+     <c-echo-field-search name="sourceField" label="To values from" options={sourceKeys} value={sourceField} onselection={change}></c-echo-field-search>
+    </div>
+    <p>All conditions below apply only to related records.</p>
+   </template>
+   <section>
+    <h3>Filter {heading} Records</h3>
+    <lightning-combobox name="logic" label="Condition Requirements" value={join} options={requirements} onchange={change}></lightning-combobox>
+    <template lwc:if={custom}>
+     <lightning-input name="expression" label="Condition Logic" placeholder="1 AND (2 OR 3)" value={logic} onchange={change}></lightning-input>
+    </template>
+    <p>Choose a relationship marked →, then reopen the field picker to select a parent field.</p>
+    <template for:each={rows} for:item="r">
+     <div key={r.num} class="row">
+      <b>{r.num}</b>
+      <c-echo-field-search name="field" data-idx={r.i} label="Field" options={r.choices} value={r.field} onselection={adjust}></c-echo-field-search>
+      <lightning-combobox name="op" data-idx={r.i} label="Operator" options={r.ops} value={r.op} disabled={r.missing} onchange={adjust}></lightning-combobox>
+      <div class="value">
+       <template lwc:if={r.noValue}><p>No value needed</p></template>
+       <template lwc:else>
+        <template lwc:if={r.slot}>
+         <c-echo-field-search name="ref" data-idx={r.i} label="Value" options={r.resources} value={r.ref} placeholder="Search resources…" onselection={adjust}></c-echo-field-search><template lwc:if={r.many}><p>Select a compatible collection.</p></template>
+        </template>
+        <template lwc:elseif={r.bool}>
+         <lightning-combobox name="value" data-idx={r.i} label="Value" options={bools} value={r.value} onchange={adjust}></lightning-combobox>
+        </template>
+        <template lwc:else>
+         <lightning-input name="value" data-idx={r.i} label="Value" disabled={r.missing} placeholder={r.hint} value={r.value} onchange={adjust}></lightning-input>
+        </template>
+        <template lwc:if={r.single}><label class="type">Value source
+         <select name="mode" data-idx={r.i} disabled={r.missing} onchange={adjust}>
+          <option value="literal" selected={r.literal}>Literal</option>
+          <option value="resource" selected={r.slot}>Flow resource</option>
+         </select>
+        </label></template>
+       </template>
+      </div>
+      <button class="delete" title="Delete condition" aria-label="Delete condition" data-idx={r.i} onclick={remove}><lightning-icon icon-name="utility:delete" size="x-small"></lightning-icon></button>
+     </div>
+    </template>
+    <button class="add" onclick={add} disabled={full}>＋ Add Condition</button>
+    <template lwc:if={unrestricted}><p>No conditions. All accessible records are eligible. Consider setting a limit.</p></template>
+   </section>
+   <section>
+    <h3>Sort {heading} Records</h3>
+    <div class="pair">
+     <lightning-combobox name="sorting" label="Sort Order" value={sorting} options={sorts} onchange={change}></lightning-combobox>
+     <template lwc:if={sorted}>
+      <c-echo-field-search name="sortBy" label="Sort By" options={sortable} value={sortBy} onselection={change}></c-echo-field-search>
+     </template>
+    </div>
+    <lightning-input name="maxRows" type="number" label="Maximum records across this collection" min="1" max="50000" step="1" value={maxRows} onchange={change}></lightning-input>
+   </section>
+   <section>
+    <h3>Store {heading} Records</h3>
+    <lightning-dual-listbox required name="fields" label="Fields to store" source-label="Available" selected-label="Selected" options={dst} value={selected} onchange={change}></lightning-dual-listbox>
+    <p>The action returns a collection, even for one result. ID is included automatically.</p>
+   </section>
+  </template>
+  <p class="slds-text-color_error" role="alert">{error} {validation}</p>
+ </div>
+</template>

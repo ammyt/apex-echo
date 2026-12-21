@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses><apexClass>EchoCreateRecords</apexClass><enabled>true</enabled></classAccesses>
+    <classAccesses><apexClass>EchoUpdateRecords</apexClass><enabled>true</enabled></classAccesses>
+    <classAccesses><apexClass>EchoDeleteRecords</apexClass><enabled>true</enabled></classAccesses>
+    <classAccesses><apexClass>EchoGetRecords</apexClass><enabled>true</enabled></classAccesses>
+    <classAccesses><apexClass>EchoBeforeSave</apexClass><enabled>true</enabled></classAccesses>
+    <fieldPermissions><editable>true</editable><field>Account.Managed_Intake__c</field><readable>true</readable></fieldPermissions>
+    <label>Echo Intake User</label>
+</PermissionSet>

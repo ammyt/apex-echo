@@ -32,7 +32,7 @@ def runner(org):
     spec=importlib.util.spec_from_file_location('cache35_runner',src)
     sf=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sf)
-    sf.TEST='CacheLookupBenchmark'
+    sf.TEST='EchoLookupBenchmark'
     sf.target=['--target-org',org] if org else []
     sf.parse_log=parse
     sf.MARK=MARK
@@ -47,7 +47,7 @@ def main():
     args=parser.parse_args()
     sf=runner(args.target_org)
     if not hasattr(sf,'probe'):
-        raise RuntimeError('Apply benchmark-log-fix.patch to the v3.5 runner first.')
+        raise RuntimeError('Use the bundled benchmarks/cache35 runner.')
     uid=args.user_id or json.loads(sf.cli('api','request','rest','/services/oauth2/userinfo',raw=True))['user_id']
     sf.check_id(uid,'005')
     flags=sf.query(f"SELECT ExpirationDate,DebugLevel.ApexCode FROM TraceFlag WHERE TracedEntityId='{uid}' AND LogType='DEVELOPER_LOG' AND ExpirationDate > {sf.stamp()}")

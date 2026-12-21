@@ -1,4 +1,4 @@
-public class AccountSelector extends AbstractSelector {
+public class AccountSelector extends AbstractEchoSelector {
     // Constructor is private to control instantiation
     private AccountSelector() {
         super('Account');

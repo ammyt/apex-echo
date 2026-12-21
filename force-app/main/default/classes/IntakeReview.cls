@@ -1,5 +1,5 @@
-public inherited sharing class IntakeReview implements IAutomationAction {
-    public void execute(AutomationContext ctx) {
+public inherited sharing class IntakeReview implements IEchoAction {
+    public void execute(EchoContext ctx) {
         List<Task> tasks = new List<Task>();
         for (SObject item : ctx.newRecords) {
             Account a = (Account)item;

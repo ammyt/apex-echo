@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TEST = 'AutomationCacheBenchmark'
+TEST = 'EchoCacheBenchmark'
 MARK = 'CACHE35_RESULT '
 CASES = {f'{m}_{c}_n{n}_r{r}':(m,c,n,r) for m,c,n,r in itertools.product(
     ['native','memory'], ['off','on'], [1,50,200], [5,10,25])}
