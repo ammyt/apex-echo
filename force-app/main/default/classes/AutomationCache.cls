@@ -1,17 +1,21 @@
-// Transaction-local cache for complete primary-key reads only. No caller-supplied rows.
+// Transaction-local cache for complete ID and lookup reads. No caller-supplied rows.
 public with sharing class AutomationCache {
     public class Stats {
         public Integer requests=0, hits=0, misses=0, bypasses=0, fetches=0;
+        public Integer relatedHits=0, relatedFetches=0, relatedKeys=0, relatedRows=0;
         public Integer loadedIds=0, invalidations=0, cachedRecords=0, negativeRecords=0;
     }
     private class Entry {
         SObject row;
-        Set<String> loaded = new Set<String>();
+        Set<String> loaded; // Shared immutable projection until enrichment.
     }
     private static final Integer MAX_IDS=1000;
     private static final Integer MAX_FIELDS=40;
-    private static final Pattern BY_ID = Pattern.compile('(?i)^\\s*Id\\s*(IN\\s+|=\\s*):([a-zA-Z][a-zA-Z0-9_]*)\\s*$');
+    private static final Set<String> UNSUPPORTED=new Set<String>{'BASE64','ADDRESS','LOCATION','ANYTYPE'};
+    private static final Pattern BY_KEY = Pattern.compile('(?i)^\\s*([a-zA-Z][a-zA-Z0-9_]*)\\s*(IN\\s+|=\\s*):([a-zA-Z][a-zA-Z0-9_]*)\\s*$');
     private static Map<Id,Entry> entries=new Map<Id,Entry>();
+    private static Map<String,Map<Id,List<SObject>>> related=new Map<String,Map<Id,List<SObject>>>();
+    private static Integer bucketCount=0, childCount=0;
     private static Stats counters=new Stats();
     private static Id actor;
     private static IDataStore store;
@@ -29,14 +33,22 @@ public with sharing class AutomationCache {
         }
     }
     public static void clear() {
-        if (!entries.isEmpty()) counters.invalidations++;
+        if (!entries.isEmpty() || bucketCount>0) counters.invalidations++;
+        clearRelated();
         entries.clear();
+    }
+    private static void clearRelated(){
+        related.clear();
+        bucketCount=0;
+        childCount=0;
     }
     public static void invalidate(Set<Id> ids) {
         if (ids==null) return;
         Integer beforeSize=entries.size();
+        Boolean hadRelated=bucketCount>0;
+        clearRelated();
         for (Id key : ids) entries.remove(key);
-        if (beforeSize!=entries.size()) counters.invalidations++;
+        if (hadRelated || beforeSize!=entries.size()) counters.invalidations++;
     }
     public static void invalidate(Schema.SObjectType kind) {
         Set<Id> keys=new Set<Id>();
@@ -56,6 +68,8 @@ public with sharing class AutomationCache {
             if (entryValue.row==null) copy.negativeRecords++;
             else copy.cachedRecords++;
         }
+        copy.relatedKeys=bucketCount;
+        copy.relatedRows=childCount;
         return copy;
     }
     public static void prefetch(Schema.SObjectType kind,Set<Id> ids,Set<String> fields) {
@@ -78,24 +92,31 @@ public with sharing class AutomationCache {
         counters.requests++;
         List<SObject> result;
         if (enabled && projection!=null && conditions.size()==1 && binds.size()==1) {
-            Matcher m=BY_ID.matcher(conditions[0]);
+            Matcher m=BY_KEY.matcher(conditions[0]);
             if (m.matches()) {
-                Object value=binds.get(m.group(2));
+                Object value=binds.get(m.group(3));
                 Set<Id> ids;
-                if (m.group(1).trim()=='IN' && value instanceof Set<Id>) ids=(Set<Id>)value;
-                else if (m.group(1).trim()=='=' && value instanceof Id) ids=new Set<Id>{(Id)value};
+                if (m.group(2).trim()=='IN' && value instanceof Set<Id>) ids=(Set<Id>)value;
+                else if (m.group(2).trim()=='=' && value instanceof Id) ids=new Set<Id>{(Id)value};
                 if (ids!=null && !ids.isEmpty() && ids.size()<=MAX_IDS && !ids.contains(null))
-                    result=readIds(api,projection,ids,forceRead);
+                    result=readKeys(api,projection,m.group(1),ids,forceRead);
             }
         }
         if (result==null) counters.bypasses++;
         return result;
     }
-    private static List<SObject> readIds(String api,String projection,Set<Id> ids,Boolean forceRead) {
+    private static List<SObject> readKeys(String api,String projection,String keyField,Set<Id> ids,Boolean forceRead) {
         Schema.SObjectType kind=SelectorDescribe.resolve(api);
         if (kind==null || !kind.getDescribe().isAccessible() || !kind.getDescribe().isQueryable()) return null;
         String objectName=kind.getDescribe().getName();
-        for (Id key : ids) if (key.getSObjectType()!=kind) return null;
+        if (keyField!='Id') {
+            Schema.SObjectField token=SelectorDescribe.fieldFor(objectName,keyField);
+            if(token==null) return null;
+            Schema.DescribeFieldResult lookup=token.getDescribe();
+            if(lookup.getType()!=Schema.DisplayType.REFERENCE || !lookup.isAccessible() ||
+                !lookup.isFilterable() || lookup.isCalculated()) return null;
+            keyField=lookup.getName();
+        }
         Set<String> wanted=new Set<String>();
         if (projection.endsWith(',')) return null;
         for (String col : projection.split(',')) {
@@ -104,20 +125,28 @@ public with sharing class AutomationCache {
             Schema.DescribeFieldResult d=f.getDescribe();
             String family=String.valueOf(d.getType()).toUpperCase();
             if (!d.isAccessible() || d.isCalculated() || d.isEncrypted() ||
-                new Set<String>{'BASE64','ADDRESS','LOCATION','ANYTYPE'}.contains(family) ||
+                UNSUPPORTED.contains(family) ||
                 d.getLength()>4000 || !wanted.add(d.getName())) return null;
         }
         wanted.add('Id');
         if (wanted.size()>MAX_FIELDS) return null;
+        if(highHeap()) { clear(); return null; }
+        if(keyField!='Id') return readRelated(kind,objectName,keyField,wanted,ids,forceRead);
         if (forceRead==true) invalidate(ids);
         Set<Id> missing=new Set<Id>();
         Set<String> cols=new Set<String>{'Id'};
+        Boolean allNew=true,exact=true;
         for (Id key : ids) {
+            if(key.getSObjectType()!=kind) return null;
             Entry item=entries.get(key);
+            if(item!=null) allNew=false;
             if (item==null) {
                 missing.add(key);
-                cols.addAll(wanted);
-            } else if (item.row!=null && !item.loaded.containsAll(wanted)) {
+                if(cols.size()!=wanted.size()) cols.addAll(wanted);
+            } else if(item.row!=null && item.loaded.containsAll(wanted)) {
+                if(item.loaded.size()!=wanted.size()) exact=false;
+            } else if(item.row!=null) {
+                if(!wanted.containsAll(item.loaded)) exact=false;
                 missing.add(key);
                 for (String col : wanted) if (!item.loaded.contains(col)) cols.add(col);
             }
@@ -132,6 +161,8 @@ public with sharing class AutomationCache {
             List<SObject> rows=(List<SObject>)Selector.of(objectName).over(selected)
                 .filter('Id IN :keys').bindParams(new Map<String,Object>{'keys'=>missing})
                 .withoutCache().executeQuery();
+            // The first complete load needs no second per-ID projection loop.
+            if(allNew && (entries.size()+childCount+ids.size()>MAX_IDS || highHeap())) return rows;
             Set<Id> absent=missing.clone();
             for (SObject row : rows) {
                 absent.remove(row.Id);
@@ -139,29 +170,110 @@ public with sharing class AutomationCache {
                 if (item==null) {
                     item=new Entry();
                     item.row=row;
+                    item.loaded=cols;
                     entries.put(row.Id,item);
                 } else {
                     for (String name : cols) if (name!='Id') item.row.put(name,row.get(name));
+                    item.loaded=item.loaded.clone();
+                    item.loaded.addAll(cols);
                 }
-                item.loaded.addAll(cols);
             }
             for (Id key : absent) entries.put(key,new Entry());
+            if(allNew) {
+                if(highHeap()) { clear(); return rows; }
+                return rows.deepClone(true,true,true);
+            }
         }
         List<SObject> output=(List<SObject>)Type.forName('List<'+objectName+'>').newInstance();
-        Boolean oversize=entries.size()>MAX_IDS;
+        Boolean oversize=entries.size()+childCount>MAX_IDS;
+        List<String> visible;
+        if(!exact){
+            visible=new List<String>(wanted);
+            visible.remove(visible.indexOf('Id'));
+        }
         for (Id key : ids) {
             Entry item=entries.get(key);
             if (item.row==null) continue;
             if (item.loaded.size()>MAX_FIELDS) oversize=true;
-            if (item.loaded.size()==wanted.size()) {
-                output.add(item.row.clone(true,true,true,true));
+            if (exact) {
+                output.add(item.row);
+            } else if (item.loaded.size()==wanted.size()) {
+                output.add(item.row.clone(true,false,true,true));
             } else {
                 SObject projected=kind.newSObject(key);
-                for (String name : wanted) if (name!='Id') projected.put(name,item.row.get(name));
+                for(String name:visible) projected.put(name,item.row.get(name));
                 output.add(projected);
             }
         }
-        if (oversize || Limits.getHeapSize()>Limits.getLimitHeapSize()*0.65) clear();
+        if (oversize || highHeap()) { clear(); return output; }
+        if(exact) return output.deepClone(true,true,true);
         return output;
+    }
+    private static Boolean highHeap() {
+        return Limits.getHeapSize()>Limits.getLimitHeapSize()*0.65;
+    }
+
+    // Only a single unbounded lookup predicate can establish complete membership.
+    // Buckets are scoped to a canonical projection, including empty parent results.
+    private static List<SObject> readRelated(Schema.SObjectType kind,String api,String keyField,
+            Set<String> wanted,Set<Id> ids,Boolean forceRead) {
+        if(forceRead==true) clear();
+        List<String> columns=new List<String>(wanted);
+        columns.sort();
+        String signature=api+':'+keyField+':'+String.join(columns,',');
+        Map<Id,List<SObject>> buckets=related.get(signature);
+        if(buckets==null) buckets=new Map<Id,List<SObject>>();
+        Set<Id> missing=ids.clone();
+        missing.removeAll(buckets.keySet());
+        Boolean hideKey=!wanted.contains(keyField);
+        if(missing.isEmpty()){
+            counters.hits++;
+            counters.relatedHits++;
+        } else {
+            counters.misses++;
+            counters.fetches++;
+            counters.relatedFetches++;
+            counters.loadedIds+=missing.size();
+            if(hideKey) columns.add(keyField);
+            List<SObject> found=(List<SObject>)Selector.of(api).over(String.join(columns,','))
+                .filter(keyField+' IN :parents').bindParams(new Map<String,Object>{'parents'=>missing})
+                .withoutCache().executeQuery();
+            if(missing.size()==ids.size() && (found.size()+entries.size()+childCount>MAX_IDS || highHeap())) {
+                if(!hideKey) return found;
+                // Strip the extra grouping field even when we decline to cache the result.
+                List<SObject> detached=(List<SObject>)Type.forName('List<'+api+'>').newInstance();
+                for(SObject row:found) detached.add(project(kind,wanted,row));
+                return detached;
+            }
+            // Commit a complete batch only after building it successfully.
+            Map<Id,List<SObject>> added=new Map<Id,List<SObject>>();
+            for(Id parentId:missing) added.put(parentId,new List<SObject>());
+            for(SObject row:found) added.get((Id)row.get(keyField)).add(row);
+            buckets.putAll(added);
+            related.put(signature,buckets);
+            bucketCount+=missing.size();
+            childCount+=found.size();
+        }
+        List<SObject> output=(List<SObject>)Type.forName('List<'+api+'>').newInstance();
+        if(hideKey){
+            for(Id parentId:ids) {
+                for(SObject row:buckets.get(parentId)){
+                    output.add(project(kind,wanted,row));
+                }
+            }
+        } else {
+            for(Id parentId:ids) for(SObject row:buckets.get(parentId)) output.add(row);
+        }
+        if(bucketCount>MAX_IDS || childCount+entries.size()>MAX_IDS || highHeap()) {
+            clearRelated();
+            return output;
+        }
+        if(hideKey) return output;
+        return output.deepClone(true,true,true);
+    }
+    private static SObject project(Schema.SObjectType kind,Set<String> wanted,SObject row){
+        SObject copy=kind.newSObject(row.Id);
+        for(String col:wanted) if(col!='Id') copy.put(col,row.get(col));
+        return copy;
     }
 }
