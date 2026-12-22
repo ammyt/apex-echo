@@ -1,6 +1,6 @@
 # Apex Echo
 
-[Developer guide](https://ammyt.github.io/apex-echo/) · [Interactive example](https://ammyt.github.io/apex-echo/#example) · [Benchmarks](https://ammyt.github.io/apex-echo/#benchmarks) · [API reference](https://ammyt.github.io/apex-echo/#api)
+[Developer guide](https://ammyt.github.io/apex-echo/) · [Interactive example](https://ammyt.github.io/apex-echo/#example) · [Benchmarks](https://ammyt.github.io/apex-echo/#benchmarks) · [API](https://ammyt.github.io/apex-echo/#api)
 
 Test the same registered Apex actions, validation rules and autolaunched Flows in a memory session or through Salesforce triggers. Use the same service in both environments and choose which registered actions to run in each test.
 
