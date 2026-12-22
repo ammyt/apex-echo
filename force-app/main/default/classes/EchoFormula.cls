@@ -61,7 +61,7 @@ public inherited sharing class EchoFormula {
   private List<String> pieces = new List<String>();
   private List<String> testFields = new List<String>();
   private List<FormulaEval.FormulaInstance> oldPredicates = new List<FormulaEval.FormulaInstance>();
-  private Map<String, FormulaEval.FormulaInstance> variants = new Map<String, FormulaEval.FormulaInstance>();
+  private Map<Integer, FormulaEval.FormulaInstance> variants = new Map<Integer, FormulaEval.FormulaInstance>();
 
   public static EchoFormula plan(String api, String op, String expression) {
     String key = api + ':' + op + ':' + expression;
@@ -109,7 +109,7 @@ public inherited sharing class EchoFormula {
         part += word;
       } else if (m.group(1) != null || m.group(2) != null) {
         String field = m.group(1) == null ? m.group(2) : m.group(1);
-        if (!token.getDescribe().fields.getMap().containsKey(field)) {
+        if (EchoDescribe.fieldFor(api,field) == null) {
           throw new EchoEngine.ConfigurationException('Unknown field ' + field);
         }
         if (testFields.size() >= 3)
@@ -148,7 +148,7 @@ public inherited sharing class EchoFormula {
       throw new EchoEngine.ConfigurationException('Maximum five distinct parent links per expression');
     String sample = String.join(pieces, '(FALSE)');
     compiled = build(sample);
-    variants.put(sample, compiled);
+    variants.put(0, compiled);
     Matcher simple = SIMPLE_PARENT.matcher(expr);
     if (simple.matches() && parentPaths.size() == 1)
       singleLookup = parents.lookupField(simple.group(1));
@@ -170,10 +170,12 @@ public inherited sharing class EchoFormula {
     }
     for (SObject item : rows) {
       SObject previous = operation == 'UPDATE' && prior != null ? prior.get(item.Id) : null;
-      if (operation == 'UPDATE' && !testFields.isEmpty() && previous == null) {
+      if (operation == 'UPDATE' && previous == null) {
         throw new EchoEngine.ConfigurationException('Missing previous row on update');
       }
-      String expr = pieces[0];
+      // Three checks at most. Cache compiled variants only, never per-row outcomes.
+      Integer mask = 0;
+      Integer bitValue = 1;
       for (Integer i = 0; i < testFields.size(); i++) {
         Boolean flag = false;
         if (oldPredicates[i] != null) {
@@ -183,11 +185,21 @@ public inherited sharing class EchoFormula {
             b = previous.get(testFields[i]);
           flag = a instanceof String && b instanceof String ? !((String) a).equals((String) b) : a != b;
         }
-        expr += (flag ? '(TRUE)' : '(FALSE)') + pieces[i + 1];
+        if (flag == true) mask += bitValue;
+        bitValue *= 2;
       }
-      if (!variants.containsKey(expr))
-        variants.put(expr, build(expr));
-      results.add((Boolean) variants.get(expr).evaluate(item) == true);
+      FormulaEval.FormulaInstance variant = variants.get(mask);
+      if (variant == null) {
+        String expr = pieces[0];
+        bitValue = 1;
+        for (Integer i = 0; i < testFields.size(); i++) {
+          expr += ((mask & bitValue) != 0 ? '(TRUE)' : '(FALSE)') + pieces[i + 1];
+          bitValue *= 2;
+        }
+        variant = build(expr);
+        variants.put(mask, variant);
+      }
+      results.add((Boolean) variant.evaluate(item) == true);
     }
     return results;
   }

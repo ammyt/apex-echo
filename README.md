@@ -25,7 +25,7 @@ The framework lives in `force-app/`. Its manifest is `manifest/package.xml`. It 
 Run framework tests independently.
 
 ```bash
-sf apex run test -o my-dev-org --class-names EchoReleaseTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
+sf apex run test -o my-dev-org --class-names EchoHealthTest --class-names EchoReleaseTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
 ```
 
 ## Optional Account intake demo
@@ -80,6 +80,20 @@ python3 benchmarks/cache35/run.py -o my-dev-org --runs 3 --output benchmark-resu
 python3 benchmarks/cache36/run.py -o my-dev-org --runs 3 --output benchmark-results/lookup
 ```
 
-## 3.6.2 release candidate
+## 3.6.3 registry diagnostics
 
-Start with the [changes](CHANGELOG.md), [testing examples](docs/api.md#testing-in-362) and [validation benchmark](benchmarks/validation362/README.md). Capture the optional baseline before upgrading an existing Echo 3.6 org.
+Open **Echo Registry → Run Health Check**. The existing Echo Registry Admin permission set covers this screen. The panel checks deployed registrations and separates errors, warnings and manual Flow reviews. See the [API examples](docs/api.md#registry-health).
+
+Run the same check in CI after deployment. Active errors fail the assertion. Warnings and manual reviews remain visible in the report.
+
+```bash
+sf apex run --file scripts/apex/echo-health.apex -o my-dev-org
+```
+
+Use a new checkpoint directory for performance testing. Install the demo before running the native validation benchmark.
+
+```bash
+python3 benchmarks/validation362/run.py -o my-dev-org --deploy --all --runs 3 --output benchmark-results/validation363
+```
+
+The published results are for 3.6.2. Keep the 3.6.3 results separate.

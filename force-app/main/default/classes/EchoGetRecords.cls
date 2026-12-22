@@ -192,9 +192,10 @@ public with sharing class EchoGetRecords {
         public List<SObject> matches;
     }
     private static String keyField(Schema.SObjectType kind,String field) {
-        Schema.SObjectField token = kind.getDescribe().fields.getMap().get(field);
+        Schema.SObjectField token = EchoDescribe.resolveField(kind.getDescribe().fields.getMap(),field);
         if (token!=null) {
             Schema.DescribeFieldResult info = token.getDescribe();
+            if (!info.isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+kind.getDescribe().getName()+'.'+field);
             if (info.getType()==Schema.DisplayType.ID || info.getType()==Schema.DisplayType.REFERENCE) return info.getName();
         }
         throw new EchoEngine.ConfigurationException('Choose an ID or lookup field on '+kind.getDescribe().getName());
@@ -206,10 +207,11 @@ public with sharing class EchoGetRecords {
         List<Result> results = new List<Result>();
         if (requests.isEmpty()) return results;
         Request first = requests[0];
-        Schema.SObjectType target = Schema.getGlobalDescribe().get(first.targetObject);
-        if (target==null || !target.getDescribe().isQueryable() || String.isBlank(first.fields)) {
-            throw new EchoEngine.ConfigurationException('Choose a queryable object and fields');
-        }
+        Schema.SObjectType target = EchoDescribe.resolve(first.targetObject);
+        if (target==null) throw new EchoEngine.ConfigurationException('Unknown object '+first.targetObject+'. Check API name and namespace.');
+        if (!target.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+first.targetObject);
+        if (!target.getDescribe().isQueryable()) throw new EchoEngine.ConfigurationException('Object cannot be queried '+first.targetObject);
+        if (String.isBlank(first.fields)) throw new EchoEngine.ConfigurationException('Select fields on '+first.targetObject);
         String api = target.getDescribe().getName();
         Boolean related = first.scopeMode!='OBJECT';
         if (related && String.isNotBlank(first.scopeMode) && first.scopeMode!='RELATED') {
@@ -220,8 +222,9 @@ public with sharing class EchoGetRecords {
         if (related) projection.add(matchKey);
         Map<String,Schema.SObjectField> fields = target.getDescribe().fields.getMap();
         for (String token : first.fields.split(',')) {
-            Schema.SObjectField f = fields.get(token.trim());
-            if (f==null) throw new EchoEngine.ConfigurationException('Unknown field '+token);
+            Schema.SObjectField f = EchoDescribe.resolveField(fields,token.trim());
+            if (f==null) throw new EchoEngine.ConfigurationException('Unknown field '+api+'.'+token);
+            if (!f.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+api+'.'+token);
             projection.add(f.getDescribe().getName());
         }
         List<EchoRecordFilter> plans=new List<EchoRecordFilter>();
@@ -242,8 +245,12 @@ public with sharing class EchoGetRecords {
             Map<String,Object> supplied=inputs(req);
             String signature=JSON.serialize(supplied);
             if(!uniquePlans.containsKey(signature)){
-                uniquePlans.put(signature,new EchoRecordFilter(fields,first.criteriaJson,supplied,
+                try {
+                    uniquePlans.put(signature,new EchoRecordFilter(fields,first.criteriaJson,supplied,
                     first.sortBy,first.sorting,'i'+uniquePlans.size()+'_'));
+                } catch (EchoEngine.ConfigurationException ex) {
+                    throw new EchoEngine.ConfigurationException('Get Records ['+api+'] '+ex.getMessage(), ex);
+                }
             }
             plans.add(uniquePlans.get(signature));
             Set<Id> part = new Set<Id>();
@@ -340,7 +347,7 @@ public with sharing class EchoGetRecords {
     @AuraEnabled(cacheable=true)
     public static List<Map<String,String>> fieldOptions(String apiName) {
         List<Map<String,String>> options = new List<Map<String,String>>();
-        Schema.SObjectType token = Schema.getGlobalDescribe().get(apiName);
+        Schema.SObjectType token = EchoDescribe.resolve(apiName);
         if (token==null || !token.getDescribe().isAccessible()) return options;
         for (Schema.SObjectField f : token.getDescribe().fields.getMap().values()) {
             Schema.DescribeFieldResult d=f.getDescribe();

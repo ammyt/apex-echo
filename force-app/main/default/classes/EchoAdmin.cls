@@ -10,6 +10,11 @@ public with sharing class EchoAdmin {
         return EchoAction__mdt.getAll().values();
     }
     @AuraEnabled
+    public static String registryHealth() {
+        authorize();
+        return JSON.serialize(EchoHealth.check());
+    }
+    @AuraEnabled
     public static String validateDraft(String payload) {
         authorize();
         try {

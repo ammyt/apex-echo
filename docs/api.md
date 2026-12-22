@@ -2616,7 +2616,7 @@ EchoFlow, EchoBeforeSave, EchoGetRecords, EchoRecordFilter, EchoCreateRecords, E
 
 ### `Administration`
 
-EchoAdmin, echoConsole, echoBeforeEditor, echoGetEditor, echoFieldSearch, registry tab, custom permissions and admin permission sets.
+EchoHealth, EchoAdmin, echoConsole, echoBeforeEditor, echoGetEditor, echoFieldSearch, registry tab, custom permissions and admin permission sets.
 
 ### `Test support`
 
@@ -2960,3 +2960,36 @@ try {
         t.preparationCpu,t.planningCpu,t.evaluationCpu});
 } finally { db.stop(); }
 ```
+
+## Registry health
+
+Open **Echo Registry → Run Health Check** with **Echo Registry Admin**. The report scans saved actions on all objects. Unsaved drafts are excluded. Fix active errors first, rerun the check, then verify every Flow marked **Review** in Flow Builder. Confirm it is active and accepts the expected record collections. An empty registry passes with zero checked actions.
+
+A repeat order is a warning only when active registrations share an object, operation and stage. Account before insert and Task before insert can both start at 10. Names break ties. Invalid inactive actions produce warnings. The scan compiles expressions and resolves Apex types without instantiating handlers. It does not verify trigger wiring, Flow existence or activation, handler interfaces, bypass permissions or runtime record access.
+
+### EchoHealth.check()
+
+Use this from trusted Apex or a deployment check. The UI endpoint checks the custom permission separately.
+
+```apex
+EchoHealth.Report report = EchoHealth.check();
+System.debug(report.checked);
+for (EchoHealth.Finding finding : report.findings) {
+    System.debug(finding.name + ' ' + finding.route + ' ' + finding.status + ' ' + finding.message);
+}
+System.debug(report.warnings);
+Assert.isTrue(report.errors.isEmpty(), String.join(report.errors, '\n'));
+```
+
+### EchoAdmin.registryHealth()
+
+The registry calls this permission-protected endpoint. The JSON contains the same report. No additional permission set is needed.
+
+```apex
+String payload = EchoAdmin.registryHealth();
+System.debug(JSON.deserializeUntyped(payload));
+```
+
+### Get Records diagnostics
+
+Check the target object and API name first. A field missing from Describe can be absent or hidden in that context. When a token is available, Echo distinguishes read access, filterability, sortability and unsupported types. Use the complete package prefix for namespaced fields. Filters allow three single-target parent relationships. Sorting uses direct fields only. Get Records checks read access to selected fields and lookup keys before reading, in both providers.

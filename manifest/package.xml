@@ -11,6 +11,8 @@
         <members>EchoTrace</members>
         <members>EchoActionsTest</members>
         <members>EchoAdmin</members>
+        <members>EchoHealth</members>
+        <members>EchoHealthTest</members>
         <members>EchoBeforeSave</members>
         <members>EchoCache</members>
         <members>EchoCacheTest</members>

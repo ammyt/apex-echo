@@ -30,8 +30,15 @@ public inherited sharing class EchoEngine {
   private static Boolean testRule(String api, String expression, SObject row) {
     return EchoFormula.plan(api, 'INSERT', expression).evaluateRows(new List<SObject>{ row }, null)[0];
   }
+  private static void validateExpression(EchoAction__mdt a, String expression, String prefix) {
+    try {
+      EchoFormula.plan(a.ObjectName__c, a.Operation__c, expression);
+    } catch (Exception ex) {
+      throw new ConfigurationException(prefix + ex.getMessage(), ex);
+    }
+  }
   public static void validateAction(EchoAction__mdt a) {
-    String msg = 'Invalid action ' + a.DeveloperName + ' / ';
+    String msg = 'Invalid action ' + a.DeveloperName + ' [' + a.ObjectName__c + ' ' + a.Operation__c + ' ' + a.Stage__c + '] / ';
     if (
       String.isBlank(a.ObjectName__c) ||
       a.ExecutionOrder__c == null ||
@@ -45,23 +52,24 @@ public inherited sharing class EchoEngine {
     }
     Schema.SObjectType token = EchoDescribe.resolve(a.ObjectName__c);
     if (token == null || !token.getDescribe().getName().equals(a.ObjectName__c)) {
-      throw new ConfigurationException(msg + 'object API name');
+      throw new ConfigurationException(msg + 'Unknown object. Check the API name and namespace.');
     }
 
     if (!String.isBlank(a.EntryCondition__c))
-      EchoFormula.plan(a.ObjectName__c, a.Operation__c, a.EntryCondition__c);
+      validateExpression(a, a.EntryCondition__c, msg + 'Entry condition / ');
     if (a.ActionType__c == 'VALIDATION') {
+      if (String.isNotBlank(a.ErrorField__c) && EchoDescribe.fieldFor(a.ObjectName__c, a.ErrorField__c) == null)
+        throw new ConfigurationException(msg + 'Unknown error field ' + a.ErrorField__c);
       if (
         String.isBlank(a.ErrorMessage__c) ||
-        String.isBlank(a.Formula__c) ||
-        (!String.isBlank(a.ErrorField__c) && EchoDescribe.fieldFor(a.ObjectName__c, a.ErrorField__c) == null)
+        String.isBlank(a.Formula__c)
       ) {
         throw new ConfigurationException(msg + 'validation formula, error or field');
       }
-      EchoFormula.plan(a.ObjectName__c, a.Operation__c, a.Formula__c);
+      validateExpression(a, a.Formula__c, msg + 'Formula / ');
     } else if (a.ActionType__c == 'APEX') {
       if (String.isBlank(a.ApexClass__c) || Type.forName(a.ApexClass__c) == null) {
-        throw new ConfigurationException(msg + 'Apex class');
+        throw new ConfigurationException(msg + 'Cannot resolve Apex class ' + a.ApexClass__c);
       }
     } else {
       if (String.isBlank(a.FlowName__c))
@@ -214,6 +222,8 @@ public inherited sharing class EchoEngine {
               EchoFlow.run(a, ctx);
           }
           ok = true;
+        } catch (ConfigurationException problem) {
+          throw new ConfigurationException(a.DeveloperName + ' [' + api + ' ' + op + ' ' + phase + '] ' + problem.getMessage(), problem);
         } finally {
           EchoTrace.finishAction(span, selected, ok);
         }

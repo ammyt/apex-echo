@@ -12,7 +12,19 @@ public inherited sharing class EchoDescribe {
             fieldsByType.clear();
             projections.clear();
         }
-        return types.get(api);
+        if (String.isBlank(api)) return null;
+        Schema.SObjectType token = types.get(api);
+        // Namespace-local Describe keys may omit the package prefix. Match only
+        // a fully qualified canonical name. Never strip a prefix or guess a package.
+        if (token == null && api.indexOf('__') != api.lastIndexOf('__')) {
+            try {
+                Schema.DescribeSObjectResult found = Schema.describeSObjects(new List<String>{api})[0];
+                if (found.getName() == api) token = found.getSObjectType();
+            } catch (Exception unknownObject) {
+                return null;
+            }
+        }
+        return token;
     }
     public static String defaultProjection(String api) {
         Schema.SObjectType kind=resolve(api);
@@ -23,10 +35,21 @@ public inherited sharing class EchoDescribe {
         }
         return projections.get(api);
     }
+    // Describe maps can use short keys inside a package. Only accept an exact
+    // canonical match on fallback, including the caller's namespace.
+    public static Schema.SObjectField resolveField(Map<String,Schema.SObjectField> fields,String name) {
+        if (String.isBlank(name)) return null;
+        Schema.SObjectField direct = fields.get(name);
+        if (direct != null || name.indexOf('__') == name.lastIndexOf('__')) return direct;
+        for (Schema.SObjectField candidate : fields.values()) {
+            if (candidate.getDescribe().getName() == name) return candidate;
+        }
+        return null;
+    }
     public static Schema.SObjectField fieldFor(String api,String name) {
         Schema.SObjectType kind = resolve(api);
         if (kind == null) return null;
         if (!fieldsByType.containsKey(api)) fieldsByType.put(api,kind.getDescribe().fields.getMap());
-        return fieldsByType.get(api).get(name);
+        return resolveField(fieldsByType.get(api),name);
     }
 }

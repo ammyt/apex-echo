@@ -1,3 +1,4 @@
+import registryHealth from '@salesforce/apex/EchoAdmin.registryHealth';
 import deployRegistry from '@salesforce/apex/EchoAdmin.deployRegistry';
 import deployAccess from '@salesforce/customPermission/Deploy_Echo_Registry';
 import { LightningElement } from 'lwc';
@@ -99,6 +100,34 @@ export default class EchoConsole extends LightningElement {
         finally { this.busy=false; }
     }
     acknowledge() { this.jobId=''; this.load(); }
+    healthOpen = false;
+    checkingHealth = false;
+    healthFindings = [];
+    healthSummary = '';
+    closeHealth() { this.healthOpen = false; }
+    async runHealth() {
+        if (this.checkingHealth) return;
+        this.healthOpen = true;
+        this.checkingHealth = true;
+        this.healthFindings = [];
+        this.healthSummary = 'Checking deployed registrations…';
+        try {
+            const report = JSON.parse(await registryHealth());
+            const rank = ['Error','Warning','Review','Passed','Inactive'];
+            this.healthFindings = report.findings.map((row,i) => ({
+                ...row, key: row.name + ':' + i,
+                name: row.active ? row.name : row.name + ' (inactive)'
+            })).sort((a,b) => rank.indexOf(a.status)-rank.indexOf(b.status) || a.name.localeCompare(b.name));
+            const review = report.findings.filter(row => row.status === 'Review').length;
+            this.healthSummary = report.checked
+                ? report.checked+' checked · '+report.errors.length+' errors · '+report.warnings.length+' warnings · '+review+' for review'
+                : 'No registrations found. Create an action to get started.';
+        } catch (e) {
+            this.healthSummary = 'Health check failed. ' + (e.body?.message || e.message);
+        } finally {
+            this.checkingHealth = false;
+        }
+    }
     connectedCallback() { this.load(); }
     async load() {
         this.error = '';

@@ -59,12 +59,16 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
     public static Schema.DescribeFieldResult parentLink(Map<String,Schema.SObjectField> fields,String segment) {
         for(Schema.SObjectField f:fields.values()) {
             Schema.DescribeFieldResult d=f.getDescribe();
-            if(d.getType()==Schema.DisplayType.REFERENCE && d.getRelationshipName()==segment &&
-               d.isAccessible() && d.getReferenceTo().size()==1 && d.getReferenceTo()[0].getDescribe().isAccessible()) return d;
+            if(d.getType()!=Schema.DisplayType.REFERENCE || d.getRelationshipName()!=segment) continue;
+            check(d.isAccessible(),'No read access to relationship '+segment);
+            check(d.getReferenceTo().size()==1,'Unsupported polymorphic relationship '+segment);
+            check(d.getReferenceTo()[0].getDescribe().isAccessible(),'No read access to related object for '+segment);
+            return d;
         }
-        throw new EchoEngine.ConfigurationException('Unknown, inaccessible or polymorphic relationship '+segment);
+        throw new EchoEngine.ConfigurationException('Unknown relationship '+segment+'. Check its API name and namespace.');
     }
     private static Schema.DescribeFieldResult resolve(Map<String,Schema.SObjectField> fields,Node n,String path) {
+        check(path==null || path.countMatches('.')<=3,'Unsupported traversal '+path+'. Use at most three parent links.');
         check(path!=null && Pattern.matches('[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){0,3}',path),'Invalid filter path');
         List<String> parts=path.split('\\.');
         n.api='';
@@ -74,8 +78,8 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
             n.api+=link.getRelationshipName()+'.';
             fields=link.getReferenceTo()[0].getDescribe().fields.getMap();
         }
-        Schema.SObjectField token=fields.get(parts[parts.size()-1]);
-        check(token!=null,'Unknown field '+path);
+        Schema.SObjectField token=EchoDescribe.resolveField(fields,parts[parts.size()-1]);
+        check(token!=null,'Unknown field '+path+'. Check the API name, namespace and enabled features.');
         Schema.DescribeFieldResult d=token.getDescribe();
         n.leaf=d.getName();
         n.api+=n.leaf;
@@ -206,10 +210,14 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
         if (String.isNotBlank(direction)) {
             check(new Set<String>{'ASC','DESC'}.contains(direction),'Invalid sort direction.');
             String column=String.isBlank(sortBy) ? 'Name' : sortBy;
-            check(fields.containsKey(column),'Unknown sort field.');
-            Schema.DescribeFieldResult d=fields.get(column).getDescribe();
+            check(!column.contains('.'),'Relationship sorting is unsupported. Use a direct field.');
+            Schema.SObjectField sortToken=EchoDescribe.resolveField(fields,column);
+            check(sortToken!=null,'Unknown sort field '+column);
+            Schema.DescribeFieldResult d=sortToken.getDescribe();
             sortFamily=family(d);
-            check(d.isAccessible() && d.isSortable() && sortFamily!=null && sortFamily!='picklist','Unsupported sort field.');
+            check(d.isAccessible(),'No read access to sort field '+column);
+            check(d.isSortable(),'Field cannot be sorted '+column);
+            check(sortFamily!=null && sortFamily!='picklist','Unsupported sort type '+d.getType()+' for '+column);
             sortColumn=d.getName();
             descending=direction=='DESC';
             orderClause=sortColumn+' '+direction;
@@ -224,7 +232,9 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
             
             Node n=new Node();
             Schema.DescribeFieldResult d=resolve(fields,n,c.field); n.kind=family(d); n.op=c.op;
-            check(d.isAccessible() && d.isFilterable() && n.kind!=null,'Unsupported filter field '+n.api);
+            check(d.isAccessible(),'No read access to filter field '+n.api);
+            check(d.isFilterable(),'Field cannot be filtered '+n.api);
+            check(n.kind!=null,'Unsupported filter type '+d.getType()+' for '+n.api);
             needed.add(n.api);
             String symbol=OPS.get(c.op);
             String key=bindPrefix+'flt'+leaves.size();

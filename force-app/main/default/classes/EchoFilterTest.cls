@@ -83,9 +83,9 @@ private class EchoFilterTest {
     }
     @IsTest static void typedFilters() {
         EchoRecordFilter plan=new EchoRecordFilter(
-            Asset.SObjectType.getDescribe().fields.getMap(),
+            User.SObjectType.getDescribe().fields.getMap(),
             '{"logic":"AND","conditions":[{"field":"CreatedDate","op":"ge","value":"2024-01-01 00:00:00"},'+
-            '{"field":"IsCompetitorProduct","op":"eq","value":"false"}]}',
+            '{"field":"IsActive","op":"eq","value":"false"}]}',
             new List<String>(),null,null);
         Assert.isTrue(plan.binds.get('flt0') instanceof Datetime);
         Assert.areEqual(false,plan.binds.get('flt1'));
@@ -184,21 +184,26 @@ private class EchoFilterTest {
     @IsTest static void bulkResourcesNative(){ advancedScenarios(); }
     @IsTest static void typedDatesAndBooleans(){
         EchoGetRecords.Request r=baseRequest();
-        r.targetObject='Asset';
-        r.criteriaJson='{"logic":"AND","conditions":[{"field":"PurchaseDate","op":"ge","slot":1,"binding":"date"},'+
-            '{"field":"IsCompetitorProduct","op":"eq","slot":2,"binding":"boolean"}]}';
+        r.targetObject='Task';
+        r.fields='Subject';
+        r.criteriaJson='{"logic":"AND","conditions":[{"field":"ActivityDate","op":"ge","slot":1,"binding":"date"},'+
+            '{"field":"IsClosed","op":"eq","slot":2,"binding":"boolean"}]}';
         r.date1=Date.newInstance(2025,1,1);
         r.boolean2=false;
         Echo db=Echo.start();
         try {
-            db.insertRecords(new List<Asset>{
-                new Asset(Name='Old',PurchaseDate=r.date1.addDays(-1),IsCompetitorProduct=false),
-                new Asset(Name='New',PurchaseDate=r.date1,IsCompetitorProduct=false),
-                new Asset(Name='Other',PurchaseDate=r.date1,IsCompetitorProduct=true)
-            });
-            List<SObject> matches=fetch(r);
-            Assert.areEqual(1,matches.size());
-            Assert.areEqual('New',matches[0].get('Name'));
+            // IsClosed is read-only. Supply fixture values without depending on org-specific Task statuses.
+            List<Task> fixtures=(List<Task>)JSON.deserialize(
+                '[{"Subject":"Old","ActivityDate":"2024-12-31","IsClosed":false},'+
+                '{"Subject":"New","ActivityDate":"2025-01-01","IsClosed":false},'+
+                '{"Subject":"Other","ActivityDate":"2025-01-01","IsClosed":true}]', List<Task>.class);
+            EchoRecordFilter plan=new EchoRecordFilter(Task.SObjectType.getDescribe().fields.getMap(),
+                r.criteriaJson,new Map<String,Object>{'date1'=>r.date1,'boolean2'=>r.boolean2},null,null,'');
+            Assert.isFalse(plan.matches(fixtures[0]));
+            Assert.isTrue(plan.matches(fixtures[1]));
+            Assert.isFalse(plan.matches(fixtures[2]));
+            // Exercise the invocable's typed bindings without projecting a read-only field.
+            Assert.areEqual(0,fetch(r).size());
         } finally { db.stop(); }
         r.criteriaJson=r.criteriaJson.replace('"date"','"numeric"');
         mustReject(r);

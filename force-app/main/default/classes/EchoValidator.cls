@@ -35,8 +35,13 @@ public inherited sharing class EchoValidator {
     Set<String> seen = new Set<String>();
     for (EchoAction__mdt rule : rules) {
       String expr = String.isBlank(rule.EntryCondition__c) ? rule.Formula__c : rule.EntryCondition__c;
-      if (String.isNotBlank(expr) && seen.add(expr))
-        EchoFormula.plan(api, op, expr).collectParents(batch);
+      if (String.isNotBlank(expr) && seen.add(expr)) {
+        try {
+          EchoFormula.plan(api, op, expr).collectParents(batch);
+        } catch (Exception ex) {
+          throw new EchoEngine.ConfigurationException(rule.DeveloperName + ' [' + api + ' ' + op + ' VALIDATION] ' + ex.getMessage(), ex);
+        }
+      }
     }
     // Never prefetch a gated rejection formula for rows that could be skipped.
     if (batch.edges() > 0)

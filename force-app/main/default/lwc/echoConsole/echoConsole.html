@@ -3,8 +3,27 @@
         <header class="mast">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h5v5H4zM15 14h5v5h-5zM9 7.5h5c4 0 3.5 3 3.5 6.5M4 18l4-4m-4 0 4 4"/></svg>
             <h1>Echo Registry</h1>
+            <button type="button" class="healthButton" disabled={checkingHealth} onclick={runHealth}>Run Health Check</button>
             <button type="button" class="help" onclick={toggleHelp} aria-expanded={helpOpen}>How it runs</button>
         </header>
+        <template lwc:if={healthOpen}>
+            <section class="health" aria-label="Registry health">
+                <div class="healthTitle">
+                    <h2>Registry health</h2>
+                    <button type="button" onclick={closeHealth} disabled={checkingHealth}>Close</button>
+                </div>
+                <p role="status">{healthSummary}</p>
+                <p>Checks saved registrations across all objects. Drafts are excluded. Verify Flow activation, inputs, trigger wiring and runtime permissions separately.</p>
+                <ul>
+                    <template for:each={healthFindings} for:item="item">
+                        <li key={item.key}>
+                            <strong data-status={item.status}>{item.status}</strong>
+                            <div><b>{item.name}</b> · {item.route}<p>{item.message}</p></div>
+                        </li>
+                    </template>
+                </ul>
+            </section>
+        </template>
         <template lwc:if={helpOpen}>
             <div class="helpText">
                 <strong>Only registered actions appear here.</strong>
