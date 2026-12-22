@@ -5,6 +5,5 @@
     <classAccesses><apexClass>EchoDeleteRecords</apexClass><enabled>true</enabled></classAccesses>
     <classAccesses><apexClass>EchoGetRecords</apexClass><enabled>true</enabled></classAccesses>
     <classAccesses><apexClass>EchoBeforeSave</apexClass><enabled>true</enabled></classAccesses>
-    <fieldPermissions><editable>true</editable><field>Account.Managed_Intake__c</field><readable>true</readable></fieldPermissions>
-    <label>Echo Intake User</label>
+    <label>Echo Flow Actions</label>
 </PermissionSet>

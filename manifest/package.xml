@@ -2,9 +2,13 @@
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
     <types>
         <members>AbstractEchoSelector</members>
-        <members>AccountSelector</members>
-        <members>CustomerService</members>
         <members>Echo</members>
+        <members>EchoReleaseTest</members>
+        <members>EchoValidator</members>
+        <members>EchoBudget</members>
+        <members>EchoExpect</members>
+        <members>EchoMocks</members>
+        <members>EchoTrace</members>
         <members>EchoActionsTest</members>
         <members>EchoAdmin</members>
         <members>EchoBeforeSave</members>
@@ -21,8 +25,6 @@
         <members>EchoGetRecords</members>
         <members>EchoIndexTest</members>
         <members>EchoMemorySource</members>
-        <members>EchoMemoryTest</members>
-        <members>EchoNativeTest</members>
         <members>EchoParents</members>
         <members>EchoRead</members>
         <members>EchoRecordFilter</members>
@@ -35,18 +37,9 @@
         <members>IEchoAction</members>
         <members>IEchoSelector</members>
         <members>IEchoStore</members>
-        <members>IntakeNormalize</members>
-        <members>IntakeReview</members>
-        <members>IntakeTaskNote</members>
         <name>ApexClass</name>
     </types>
     <types>
-        <members>AccountAutomation</members>
-        <members>TaskAutomation</members>
-        <name>ApexTrigger</name>
-    </types>
-    <types>
-        <members>Account.Managed_Intake__c</members>
         <members>EchoAction__mdt.ActionType__c</members>
         <members>EchoAction__mdt.Active__c</members>
         <members>EchoAction__mdt.ApexClass__c</members>
@@ -64,15 +57,6 @@
         <name>CustomField</name>
     </types>
     <types>
-        <members>EchoAction.Clean_Number</members>
-        <members>EchoAction.Normalize_Number</members>
-        <members>EchoAction.Review_Task</members>
-        <members>EchoAction.Task_Note</members>
-        <members>EchoAction.Validate_Number</members>
-        <members>EchoAction.Welcome_Task</members>
-        <name>CustomMetadata</name>
-    </types>
-    <types>
         <members>EchoAction__mdt</members>
         <name>CustomObject</name>
     </types>
@@ -86,11 +70,6 @@
         <name>CustomTab</name>
     </types>
     <types>
-        <members>Intake_Clean_Numbers</members>
-        <members>Intake_Welcome_Tasks</members>
-        <name>Flow</name>
-    </types>
-    <types>
         <members>echoBeforeEditor</members>
         <members>echoConsole</members>
         <members>echoFieldSearch</members>
@@ -98,7 +77,7 @@
         <name>LightningComponentBundle</name>
     </types>
     <types>
-        <members>Echo_Intake_User</members>
+        <members>Echo_Flow_Actions</members>
         <members>Echo_Registry_Admin</members>
         <members>Echo_Registry_Deployer</members>
         <name>PermissionSet</name>

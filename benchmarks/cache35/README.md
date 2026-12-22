@@ -1,5 +1,7 @@
 # Apex Echo · cache matrix
 
+Install the framework and `examples/account-intake` first. The native validation checks use the Account trigger supplied by the demo.
+
 Run from the root of the Git project against your isolated Echo development org. Requires Python 3.9+, Salesforce CLI, and permission to deploy tests, run Apex and manage your own debug logging. No pip dependencies. The optional Metadata API package stays outside force-app and adds only one test class. It will participate in org-wide test runs while installed.
 
 ## Run

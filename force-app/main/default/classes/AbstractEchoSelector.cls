@@ -86,6 +86,7 @@ public abstract class AbstractEchoSelector implements IEchoSelector {
     }
     
     public Object executeQuery() {
+        if(EchoTrace.current!=null) EchoTrace.current.logicalReads++;
         List<SObject> results;
         // Injected sources and arbitrary SOQL always execute unchanged. Verify the
         // actual query too, since subclasses can customize the protected query.

@@ -215,4 +215,34 @@ private class EchoMemoryTest {
             for (SObject item : db.allRows(Task.SObjectType)) Assert.areEqual(managed.Id,item.get('WhatId'));
         } finally { db.stop(); }
     }
+  @IsTest
+  static void nestedTrace() {
+    Echo db = Echo.start();
+    try {
+      db.enableTracing();
+      CustomerService.onboard(new List<Account>{
+        new Account(Name = 'Nested', AccountNumber = 'ac- 42', Managed_Intake__c = true)
+      });
+      db.expectAction('Task_Note').count(2);
+      db.expectAction('Review_Task').executedBefore('Welcome_Task');
+      Assert.areEqual(2, db.history.peakDepth);
+      Assert.areEqual(7, db.history.events.size());
+      Assert.areEqual(2, db.history.events[4].depth);
+    } finally {
+      db.stop();
+    }
+  }
+
+    @IsTest static void registeredFlowsRunInBulkAndReleaseContext() {
+        Echo db=Echo.start();
+        try {
+            Account a=new Account(Name='First',Managed_Intake__c=true,AccountNumber='ac- 19');
+            Account b=new Account(Name='Second',Managed_Intake__c=true,AccountNumber='ac- 20');
+            db.insertRecords(new List<Account>{a,b});
+            Assert.areEqual('AC-19',db.findById(a.Id).get('AccountNumber'));
+            Assert.areEqual('AC-20',db.findById(b.Id).get('AccountNumber'));
+            Assert.areEqual(4,db.count(Task.SObjectType));
+            Assert.isNull(EchoFlow.active);
+        } finally { db.stop(); }
+    }
 }

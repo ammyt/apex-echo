@@ -83,9 +83,9 @@ private class EchoFilterTest {
     }
     @IsTest static void typedFilters() {
         EchoRecordFilter plan=new EchoRecordFilter(
-            Account.SObjectType.getDescribe().fields.getMap(),
+            Asset.SObjectType.getDescribe().fields.getMap(),
             '{"logic":"AND","conditions":[{"field":"CreatedDate","op":"ge","value":"2024-01-01 00:00:00"},'+
-            '{"field":"Managed_Intake__c","op":"eq","value":"false"}]}',
+            '{"field":"IsCompetitorProduct","op":"eq","value":"false"}]}',
             new List<String>(),null,null);
         Assert.isTrue(plan.binds.get('flt0') instanceof Datetime);
         Assert.areEqual(false,plan.binds.get('flt1'));

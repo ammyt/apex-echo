@@ -61,6 +61,7 @@ public with sharing class EchoCache {
     }
     public static Boolean isEnabled() { return enabled; }
     public static void resetStats() { counters=new Stats(); }
+    public static Integer hitCount(){return counters.hits;}
     public static Stats stats() {
         syncContext();
         Stats copy=(Stats)JSON.deserialize(JSON.serialize(counters),Stats.class);

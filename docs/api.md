@@ -1,5 +1,7 @@
 # Apex Echo · API guide
 
+Install the framework from `force-app`. Examples using CustomerService, Managed Intake or the six named registrations require the [optional demo](../examples/account-intake/README.md).
+
 The example project uses API 65.0. Use Echo.start() only in Apex tests. Services resolve EchoStore.current() at call time. In the examples below, paste test snippets inside a test method unless the snippet already defines a class.
 
 ## EchoStore & IEchoStore
@@ -627,7 +629,7 @@ for (SObject item : ctx.newRecords) {
     Account nowRow = (Account)item;
     Account oldRow = (Account)ctx.oldMap.get(item.Id);
     if (nowRow.Name != oldRow.Name) {
-        System.debug('Account renamed ' + item.Id);
+        System.debug('Account name changed for ' + item.Id);
     }
 }
 ```
@@ -973,7 +975,7 @@ EchoEngine.validateAction(draft);
 
 ### `Formula__c / ErrorMessage__c`
 
-Required for VALIDATION. True adds the configured error.
+Required for VALIDATION. True adds the configured error. When multiple rules reject the same row at the same field or record level, Echo joins their messages with a vertical bar in execution order.
 
 A true formula shows the configured message.
 
@@ -1198,7 +1200,7 @@ try {
 
 Use a complete comparison to a literal. Outside UPDATE the current row supplies the value. Up to three prior/change checks combined per expression.
 
-Compare the old name to a literal before accepting a rename.
+Compare the old name to a literal before changing an Account name.
 
 **Apex · inside an @IsTest method**
 
@@ -2478,6 +2480,22 @@ try {
 
 Open Echo Registry from the App Launcher. Select the object and event, then edit an action. Choose Review changes to validate your edits. Use Download XML for version control or confirm Deploy to this org when authorized.
 
+### `Echo_Flow_Actions`
+
+Framework permission set for the five Flow actions. The Get Records and before-save editors also load choices through EchoGetRecords.
+
+```bash
+sf org assign permset -n Echo_Flow_Actions -o my-dev-org
+```
+
+### `Echo_Intake_User`
+
+Optional demo permission set for the Managed Intake checkbox only. Assign Echo_Flow_Actions separately for the example Flows.
+
+```bash
+sf org assign permset -n Echo_Intake_User -o my-dev-org
+```
+
 ### `Echo_Registry_Admin`
 
 Grants Manage_Echo_Registry for listing and validating metadata. The user also needs appropriate org access.
@@ -2582,11 +2600,11 @@ Direct metadata deployments change the org. Keep the corresponding XML in your r
 
 ## Package map
 
-Use this list to separate the framework from the onboarding example when adapting the starter.
+The framework lives in force-app. The optional Account intake application lives in examples/account-intake. Deploy either directory explicitly, with Echo installed first.
 
 ### `Dispatch`
 
-EchoEngine, EchoContext, IEchoAction, EchoAction__mdt, EchoFormula, EchoParents.
+EchoEngine, EchoContext, IEchoAction, EchoAction__mdt, EchoFormula, EchoParents, EchoValidator and EchoTrace.
 
 ### `Persistence`
 
@@ -2594,7 +2612,7 @@ EchoStore, IEchoStore, AbstractEchoSelector, IEchoSelector, EchoSelector, EchoSe
 
 ### `Flow`
 
-EchoFlow, EchoBeforeSave, EchoGetRecords, EchoRecordFilter, EchoCreateRecords, EchoUpdateRecords, EchoDeleteRecords. EchoRead and EchoWrite are Apex helpers.
+EchoFlow, EchoBeforeSave, EchoGetRecords, EchoRecordFilter, EchoCreateRecords, EchoUpdateRecords, EchoDeleteRecords. EchoRead and EchoWrite are Apex helpers. Echo_Flow_Actions grants access to the five invocable classes.
 
 ### `Administration`
 
@@ -2602,7 +2620,7 @@ EchoAdmin, echoConsole, echoBeforeEditor, echoGetEditor, echoFieldSearch, regist
 
 ### `Test support`
 
-Echo and EchoMemorySource are test-only. Keep test classes with their fixtures or replace the fixtures and adapt the tests together.
+Echo, EchoMemorySource, EchoBudget, EchoMocks and EchoExpect are test-only. Keep test classes with their fixtures or replace the fixtures and adapt the tests together.
 
 ### `Example wiring`
 
@@ -2610,11 +2628,11 @@ AccountAutomation and TaskAutomation. Provide a trigger for each object you adop
 
 ### `Example business logic`
 
-CustomerService, AccountSelector, IntakeNormalize, IntakeReview, IntakeTaskNote, two Intake Flows, six registrations, Account.Managed_Intake__c and Echo_Intake_User.
+CustomerService, AccountSelector, IntakeNormalize, IntakeReview, IntakeTaskNote, two Intake Flows, six registrations, Account.Managed_Intake__c and Echo_Intake_User (checkbox access only).
 
 ### `Included checks`
 
-EchoActionsTest, EchoCacheTest, EchoFilterTest, EchoMemoryTest, EchoNativeTest, EchoIndexTest and EchoSelectorSourceTest. Optional benchmark classes are packaged separately under benchmarks/.
+Framework tests include EchoActionsTest, EchoCacheTest, EchoFilterTest, EchoReleaseTest, EchoIndexTest and EchoSelectorSourceTest. EchoMemoryTest and EchoNativeTest belong to the optional demo. Optional benchmark classes are packaged separately under benchmarks/.
 
 ## Errors & troubleshooting
 
@@ -2784,5 +2802,161 @@ try {
         Assert.areEqual(0, db.count(Account.SObjectType));
         Assert.areEqual(0, db.count(Task.SObjectType));
     }
+} finally { db.stop(); }
+```
+
+## Testing in 3.6.2
+
+Mock external effects in memory, check action order and profile the same registered rules in a native test. Each example is independent. Use the included Account onboarding registrations.
+
+### whenInserted(type) · setField(field, value)
+
+Supply a field during before insert. The mock overwrites an existing value. Assert against the stored copy.
+
+Apex · inside an @IsTest method
+
+```apex
+Echo db = Echo.start();
+try {
+    db.whenInserted(Account.SObjectType).setField('Phone', '123');
+    db.insertRecords(new List<Account>{new Account(Name='Acme')});
+    db.expect(Account.SObjectType).count(1).fieldEquals('Phone', '123');
+} finally { db.stop(); }
+```
+
+### mockBeforeInsert(type, handler) · mockAction(type, operation, stage, handler)
+
+Hooks run in registration order before registered actions in their stage. Use INSERT, UPDATE or DELETE with BEFORE or AFTER. Stage switches skip hooks. Registry filters apply only to registered actions. After hooks can reject or write related rows through ctx.store. A hook simulates effects you specify. Package code and native queries remain outside Echo.
+
+Apex · separate test class
+
+```apex
+@IsTest
+private class PackageSimulationTest {
+    private class Stamp implements IEchoAction {
+        public void execute(EchoContext ctx) {
+            for (SObject row : ctx.newRecords)
+                row.put('Description', ctx.operation);
+        }
+    }
+    @IsTest static void simulate() {
+        Echo db = Echo.start();
+        try {
+            db.mockBeforeInsert(Account.SObjectType, new Stamp());
+            db.mockAction(Account.SObjectType, 'UPDATE', 'BEFORE', new Stamp());
+            Account a = new Account(Name='Acme');
+            db.insertRecords(new List<Account>{a});
+            db.expect(Account.SObjectType).fieldEquals('Description','INSERT');
+            db.updateRecords(new List<Account>{new Account(Id=a.Id, Name='Acme II')});
+            db.expect(Account.SObjectType).fieldEquals('Description','UPDATE');
+        } finally { db.stop(); }
+    }
+}
+```
+
+### expect(type) · count(n) · fieldEquals(field, value)
+
+Count all stored records of this type. Field assertions require exactly one record.
+
+Apex · inside an @IsTest method
+
+```apex
+Echo db = Echo.start();
+try {
+    db.insertRecords(new List<Account>{new Account(Name='Acme')});
+    db.expect(Account.SObjectType).count(1).fieldEquals('Name','Acme');
+    db.expect(Task.SObjectType).count(0);
+} finally { db.stop(); }
+```
+
+### expectAction(name) · executedOnce() · neverExecuted() · count(n) · executedBefore(other)
+
+Names are developer names. Count invocations per batch, including nested attempts and rejected writes. Order compares first occurrences. A failed or rolled-back write remains visible in history.
+
+Apex · inside an @IsTest method
+
+```apex
+Echo db = Echo.start();
+try {
+    CustomerService.onboard(new List<Account>{
+        new Account(Name='Acme', AccountNumber='ac- 42', Managed_Intake__c=true)
+    });
+    db.expectAction('Clean_Number').executedOnce().executedBefore('Review_Task');
+    db.expectAction('Task_Note').count(2);
+    db.expectAction('mock:Account:INSERT:BEFORE:1').neverExecuted();
+} finally { db.stop(); }
+```
+
+### enableTracing() · enableTracing(level) · history.events · summary()
+
+BASIC is the memory default. DETAILED adds inclusive CPU ms, SOQL, DML, selector reads, cache hits and changed field names by zero-based row for before insert/update. Nested events overlap their parents. Outcomes are OK, REJECTED or FAILED. Only invoked actions appear. OFF suppresses structured events. The trace() name list and budget counters still work.
+
+Apex · inside an @IsTest method
+
+```apex
+Echo db = Echo.start();
+try {
+    db.enableTracing();
+    CustomerService.onboard(new List<Account>{
+        new Account(Name='Acme', AccountNumber='ac- 42', Managed_Intake__c=true)
+    });
+    Assert.areEqual(2, db.history.peakDepth);
+    System.debug(db.history.events[0].changes);
+    System.debug(db.history.summary());
+    db.enableTracing(EchoTrace.Level.OFF);
+} finally { db.stop(); }
+```
+
+### budget() · maxCpu · maxDepth · maxQueries · maxDml · maxLogicalReads · assertWithinBudget()
+
+Arm the budget before the work, then explicitly verify it. CPU in milliseconds, SOQL and DML statements are measured since the first budget() call. Logical reads count Echo selector executions including cache hits. Depth uses the session peak. Stay inside one governor-limit scope. Memory sessions independently enforce zero real SOQL and DML.
+
+Apex · inside an @IsTest method
+
+```apex
+Echo db = Echo.start();
+try {
+    db.budget().maxCpu(5000).maxDepth(2)
+        .maxQueries(0).maxDml(0).maxLogicalReads(1);
+    db.insertRecords(new List<Account>{new Account(Name='Acme')});
+    EchoSelector.of('Account').over('Id,Name').executeQuery();
+    db.assertWithinBudget();
+} finally { db.stop(); }
+```
+
+### EchoTrace.start(level) · configure(level) · EchoBudget.verify() · stop()
+
+Use in a native Apex test outside a memory session. Production has no active recorder. The native budget can include managed package governor consumption visible to the caller. Only Echo actions have event details.
+
+Apex · inside an @IsTest method
+
+```apex
+EchoTrace log = EchoTrace.start(EchoTrace.Level.BASIC);
+try {
+    log.configure(EchoTrace.Level.DETAILED);
+    EchoBudget budget = new EchoBudget(log);
+    budget.maxDml(1);
+    insert new Account(Name='Native example');
+    budget.verify();
+    System.debug(log.summary());
+} finally { log.stop(); }
+```
+
+### history.evaluated · reused · entryReuses · preparationCpu · planningCpu · evaluationCpu
+
+With DETAILED tracing, inspect validation totals. Evaluation counts final Boolean calls. Shared parent comparisons count saved row evaluations. Entry reuses count whole eligibility lists. Preparation includes shared reads and initial plans, planning includes subsequent configuration checks, and evaluation includes lazy reads. Timings are diagnostic and omit other engine work.
+
+Apex · inside an @IsTest method
+
+```apex
+Echo db = Echo.start();
+try {
+    db.enableTracing(EchoTrace.Level.DETAILED);
+    CustomerService.onboard(new List<Account>{
+        new Account(Name='Acme', AccountNumber='ac- 42', Managed_Intake__c=true)
+    });
+    EchoTrace t = db.history;
+    System.debug(new List<Integer>{t.evaluated,t.reused,t.entryReuses,
+        t.preparationCpu,t.planningCpu,t.evaluationCpu});
 } finally { db.stop(); }
 ```

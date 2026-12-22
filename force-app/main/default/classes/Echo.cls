@@ -7,6 +7,36 @@ public class Echo implements IEchoStore {
     private Integer serial = 0;
     private Integer queries, statements, affected;
     private Integer traceStart;
+    private EchoBudget limitsBudget;
+    public EchoTrace history {get; private set;}
+    public void enableTracing(){enableTracing(EchoTrace.Level.DETAILED);}
+    public void enableTracing(EchoTrace.Level setting){active();history.configure(setting);}
+    public EchoBudget budget(){
+        active();
+        if(limitsBudget==null) limitsBudget=new EchoBudget(history);
+        return limitsBudget;
+    }
+    public void assertWithinBudget(){
+        active();
+        Assert.isNotNull(limitsBudget,'Set a budget first');
+        limitsBudget.verify();
+    }
+    public EchoExpect expect(Schema.SObjectType token){active();Assert.isNotNull(token);return new EchoExpect(this,token);}
+    public EchoExpect expectAction(String name){active();Assert.isFalse(String.isBlank(name));return new EchoExpect(this,name);}
+    public EchoMocks whenInserted(Schema.SObjectType token){
+        EchoMocks fields=new EchoMocks();
+        mockBeforeInsert(token,fields);
+        return fields;
+    }
+    public void mockBeforeInsert(Schema.SObjectType token,IEchoAction handler){mockAction(token,'INSERT','BEFORE',handler);}
+    public void mockAction(Schema.SObjectType token,String op,String stage,IEchoAction handler){
+        active();
+        if(nesting!=0 || handler==null || token==null || !new Set<String>{'INSERT','UPDATE','DELETE'}.contains(op)
+            || !new Set<String>{'BEFORE','AFTER'}.contains(stage)) throw new MemoryException('Invalid mock registration');
+        String key=token.getDescribe().getName()+':'+op+':'+stage;
+        if(!EchoEngine.mocks.containsKey(key)) EchoEngine.mocks.put(key,new List<IEchoAction>());
+        EchoEngine.mocks.get(key).add(handler);
+    }
     private Boolean priorCaching;
     public void disableCaching() {
         active();
@@ -24,6 +54,8 @@ public class Echo implements IEchoStore {
     public static Echo start() {
         if (EchoStore.selected != null) throw new MemoryException('Already started');
         Echo db = new Echo();
+        db.history=EchoTrace.start(EchoTrace.Level.BASIC);
+        EchoEngine.mocks=new Map<String,List<IEchoAction>>();
         db.priorCaching=EchoCache.isEnabled();
         EchoCache.clear();
         EchoStore.selected = db;
@@ -31,6 +63,8 @@ public class Echo implements IEchoStore {
     }
     public void stop() {
         if (EchoStore.selected !== this || nesting != 0) throw new MemoryException('Invalid scope');
+        history.stop();
+        EchoEngine.mocks=null;
         EchoCache.setEnabled(priorCaching);
         EchoStore.selected = null;
         EchoEngine.disabledNames.clear();

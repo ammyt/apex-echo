@@ -78,16 +78,4 @@ private class EchoActionsTest {
         Assert.isTrue(EchoGetRecords.objectLabels().containsKey('Account'));
         Assert.isFalse(EchoGetRecords.fieldOptions('Contact').isEmpty());
     }
-    @IsTest static void registeredFlowsRunInBulkAndReleaseContext() {
-        Echo db=Echo.start();
-        try {
-            Account a=new Account(Name='First',Managed_Intake__c=true,AccountNumber='ac- 19');
-            Account b=new Account(Name='Second',Managed_Intake__c=true,AccountNumber='ac- 20');
-            db.insertRecords(new List<Account>{a,b});
-            Assert.areEqual('AC-19',db.findById(a.Id).get('AccountNumber'));
-            Assert.areEqual('AC-20',db.findById(b.Id).get('AccountNumber'));
-            Assert.areEqual(4,db.count(Task.SObjectType));
-            Assert.isNull(EchoFlow.active);
-        } finally { db.stop(); }
-    }
 }

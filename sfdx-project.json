@@ -1,1 +1,14 @@
-{"packageDirectories":[{"path":"force-app","default":true}],"name":"apex-echo","sourceApiVersion":"65.0"}
+{
+  "packageDirectories": [
+    {
+      "path": "force-app",
+      "default": true
+    },
+    {
+      "path": "examples/account-intake",
+      "default": false
+    }
+  ],
+  "name": "apex-echo",
+  "sourceApiVersion": "65.0"
+}

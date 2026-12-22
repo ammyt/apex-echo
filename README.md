@@ -4,18 +4,41 @@
 
 Test the same registered Apex actions, validation rules and autolaunched Flows in a memory session or through Salesforce triggers. Use the same service in both environments and choose which registered actions to run in each test.
 
-## Install
+## Install Echo
 
-Use a fresh development org and replace my-dev-org with its alias. From the directory containing sfdx-project.json run
+Run from the project root and replace `my-dev-org` with your development org alias. The commands assign both builder and admin access to the CLI user. Assign each role separately for your team.
 
 ```bash
 sf project deploy start -d force-app -o my-dev-org --wait 30
-sf org assign permset -n Echo_Intake_User -o my-dev-org
+sf org assign permset -n Echo_Flow_Actions -o my-dev-org
 sf org assign permset -n Echo_Registry_Admin -o my-dev-org
-sf apex run test -o my-dev-org --class-names EchoMemoryTest --class-names EchoNativeTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
 ```
 
-This is a breaking source replacement. Use the complete project in a new directory. Overlaying two source trees leaves obsolete files. Existing org metadata is not removed by deploying this project. The AccountAutomation and TaskAutomation trigger names are retained to update the two dispatchers in place. Earlier tests, metadata, permission assignments and inactive Flow versions can remain in an existing org. Start fresh for a clean install. Recreate any additional custom registrations under EchoAction__mdt.
+The framework lives in `force-app/`. Its manifest is `manifest/package.xml`. It includes the registry definition, editor, actions and test utilities. It ships without business registrations, object triggers or Flows. To wire your own object, call `EchoEngine.fromTrigger();` from its Apex trigger and register actions in Echo Registry. In a new registry use New action or New rule and enter the Object API name.
+
+| Permission set | Purpose |
+| --- | --- |
+| Echo_Flow_Actions | Grants Apex access to all five Echo Flow actions. No business fields or registry administration. |
+| Echo_Registry_Admin | Opens the registry, reviews drafts and exports XML. |
+| Echo_Registry_Deployer | Adds direct deployment to registry admin access. Salesforce deployment permissions also apply. |
+
+Run framework tests independently.
+
+```bash
+sf apex run test -o my-dev-org --class-names EchoReleaseTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
+```
+
+## Optional Account intake demo
+
+Use the full project in a development org. After installing Echo, deploy `examples/account-intake/` or use `manifest/account-intake.xml`. This adds two active object triggers, two autolaunched Flows, six registrations, the Account checkbox, business classes and demo tests. In the full project, always select a directory or manifest explicitly to control scope.
+
+```bash
+sf project deploy start -d examples/account-intake -o my-dev-org --wait 30
+sf org assign permset -n Echo_Intake_User -o my-dev-org
+sf apex run test -o my-dev-org --class-names EchoMemoryTest --class-names EchoNativeTest --result-format human --wait 30
+```
+
+`Echo_Intake_User` grants read and edit access only to `Account.Managed_Intake__c`. Demo users also need `Echo_Flow_Actions` and appropriate Account and Task access. For the editor, add `Echo_Registry_Admin`. Deploying the framework alone leaves previously installed demo metadata unchanged.
 
 ## Try it
 
@@ -48,7 +71,7 @@ Choose an autolaunched Flow, expose recordsIn as a typed input collection, and u
 
 The two Intake Flows, AccountSelector, CustomerService, IntakeNormalize, IntakeReview, IntakeTaskNote, six registrations, the Account checkbox and the two native triggers demonstrate Account intake. Adapt the example and its tests together.
 
-See [the API guide](docs/api.md) for the full reference and examples. The optional benchmarks live outside force-app and require separate deployment. Run them in an isolated development org with Developer Console closed and no verbose trace flags. Historical v3.6 results predate the rename.
+See [the API guide](docs/api.md) for the full reference and examples. The optional benchmarks live outside force-app and require separate deployment. Run them in an isolated development org with Developer Console closed and no verbose trace flags. The validation and cache matrix benchmarks require the Account trigger in the demo.
 
 ```bash
 sf project deploy start --metadata-dir benchmarks/cache35/metadata --single-package -o my-dev-org --wait 20
@@ -56,3 +79,7 @@ sf project deploy start --metadata-dir benchmarks/cache36/metadata --single-pack
 python3 benchmarks/cache35/run.py -o my-dev-org --runs 3 --output benchmark-results/matrix
 python3 benchmarks/cache36/run.py -o my-dev-org --runs 3 --output benchmark-results/lookup
 ```
+
+## 3.6.2 release candidate
+
+Start with the [changes](CHANGELOG.md), [testing examples](docs/api.md#testing-in-362) and [validation benchmark](benchmarks/validation362/README.md). Capture the optional baseline before upgrading an existing Echo 3.6 org.

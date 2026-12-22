@@ -26,6 +26,7 @@ public with sharing class EchoParents {
         return result;
     }
 
+    public String lookupField(String name){return lookup(name).getName();}
     public void addPath(String path) {
         List<String> parts = path.split('\\.');
         if (parts.size() > 4) throw new EchoEngine.ConfigurationException('Maximum three parent hops per path');
@@ -42,7 +43,7 @@ public with sharing class EchoParents {
             }
             node = node.children.get(key);
         }
-        Schema.SObjectField leaf = node.kind.getDescribe().fields.getMap().get(parts[parts.size()-1]);
+        Schema.SObjectField leaf = EchoDescribe.fieldFor(node.kind.getDescribe().getName(),parts[parts.size()-1]);
         if (leaf == null) throw new EchoEngine.ConfigurationException('Unknown field ' + path);
         node.projection.add(leaf.getDescribe().getName());
     }

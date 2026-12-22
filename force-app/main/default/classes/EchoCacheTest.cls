@@ -106,7 +106,7 @@ private class EchoCacheTest {
                 rule('Gated','Parent.Phone = "123"','Name = "Never"')
             }};
     }
-    @IsTest static void nativeParentsReadOnce(){
+    @IsTest static void dispatchParentsReadOnce(){
         Account parent=new Account(Name='Head office',BillingCity='Berlin');
         insert parent;
         List<Account> children=new List<Account>();
@@ -114,7 +114,8 @@ private class EchoCacheTest {
         insert children;
         registerRules();
         Integer startQueries=Limits.getQueries();
-        update children;
+        // Exercise real parent queries without requiring an Account trigger.
+        EchoEngine.dispatch('UPDATE','VALIDATION',children,null);
         Assert.areEqual(1,Limits.getQueries()-startQueries,'Two unconditional rules share one read');
     }
     @IsTest static void rejectedMemoryWrite(){
@@ -188,7 +189,7 @@ private class EchoCacheTest {
         EchoCache.setEnabled(false);
         try {
             Integer startQueries=Limits.getQueries();
-            update child;
+            EchoEngine.dispatch('UPDATE','VALIDATION',new List<SObject>{child},null);
             Assert.areEqual(2,Limits.getQueries()-startQueries);
         } finally { EchoCache.setEnabled(true); }
     }
