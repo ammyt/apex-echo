@@ -16,6 +16,8 @@
         <members>EchoBeforeSave</members>
         <members>EchoCache</members>
         <members>EchoCacheTest</members>
+        <members>EchoAccessTest</members>
+        <members>EchoCoreTest</members>
         <members>EchoContext</members>
         <members>EchoCreateRecords</members>
         <members>EchoDeleteRecords</members>

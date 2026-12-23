@@ -11,6 +11,11 @@ public inherited sharing class EchoFlow {
     }
     // One interview per action and trigger batch. Each flow receives a typed collection.
     public static void run(EchoAction__mdt action, EchoContext ctx) {
+        runInterview(action,ctx,null);
+    }
+
+    // Only tests can supply an interview double. The public entry always uses Salesforce.
+    @TestVisible private static void runInterview(EchoAction__mdt action, EchoContext ctx, System.Callable substitute) {
         List<SObject> inputRows = (List<SObject>)Type.forName('List<' + ctx.objectName + '>').newInstance();
         for (SObject item : ctx.rows) inputRows.add(item.clone(true,true,false,false));
         Map<String,Object> inputs = new Map<String,Object>{'recordsIn' => inputRows};
@@ -19,13 +24,15 @@ public inherited sharing class EchoFlow {
             for (SObject item : ctx.oldRecords) oldRows.add(item.clone(true,true,false,false));
             inputs.put('recordsPrior',oldRows);
         }
-        Flow.Interview interview = Flow.Interview.createInterview(action.FlowName__c,inputs);
+        Flow.Interview interview;
+        if (substitute==null) interview=Flow.Interview.createInterview(action.FlowName__c,inputs);
         EchoContext previous = active;
         Exception previousFailure = writeFailure;
         writeFailure = null;
         active = ctx;
         try {
-            interview.start();
+            if (substitute==null) interview.start();
+            else substitute.call(action.FlowName__c,inputs);
             if (writeFailure!=null) throw writeFailure;
         } catch (Exception ex) {
             if (writeFailure!=null) throw writeFailure;

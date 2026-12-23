@@ -5,7 +5,25 @@ public inherited sharing class EchoStore {
     public static IEchoStore current() {
         return selected == null ? NATIVE_STORE : selected;
     }
-    private class PlatformStore implements IEchoStore {
+    private static final IEchoStore SYSTEM_STORE=new SystemStore();
+    public static IEchoStore userMode() { return current(); }
+    public static IEchoStore systemMode() { return selected==null ? SYSTEM_STORE : selected; }
+    private inherited sharing class SystemStore implements IEchoStore {
+        public void insertRecords(List<SObject> rows) {
+            EchoCache.clear();
+            try { insert as system rows; } finally { EchoCache.clear(); }
+        }
+        public void updateRecords(List<SObject> rows) {
+            EchoCache.clear();
+            try { update as system rows; } finally { EchoCache.clear(); }
+        }
+        public void deleteRecords(List<SObject> rows) {
+            EchoCache.clear();
+            try { delete as system rows; } finally { EchoCache.clear(); }
+        }
+        public EchoSelectorSource source() { return null; }
+    }
+    private inherited sharing class PlatformStore implements IEchoStore {
         public void insertRecords(List<SObject> rows) {
             EchoCache.clear();
             try { insert as user rows; }

@@ -1,4 +1,8 @@
-public abstract class AbstractEchoSelector implements IEchoSelector {
+public abstract inherited sharing class AbstractEchoSelector implements IEchoSelector {
+    // Access is local to this builder. Resolve sharing at execution, never from cached rows.
+    private Boolean asSystem=false;
+    public IEchoSelector systemMode() { asSystem=true; return this; }
+    public IEchoSelector userMode() { asSystem=false; return this; }
     private EchoSelectorSource source;
     private List<String> conditions = new List<String>();
     private String projection;
@@ -90,7 +94,7 @@ public abstract class AbstractEchoSelector implements IEchoSelector {
         List<SObject> results;
         // Injected sources and arbitrary SOQL always execute unchanged. Verify the
         // actual query too, since subclasses can customize the protected query.
-        if (!bypassCache && source==null && sortField==null && limitValue==null &&
+        if (!asSystem && !bypassCache && source==null && sortField==null && limitValue==null &&
             projection!=null && conditions.size()==1 &&
             query.equals('SELECT '+projection+' FROM '+getSObjectType().getDescribe().getName()+' WHERE '+conditions[0])) {
             results=EchoCache.tryRead(objectAPIName,projection,conditions,bindParams,forceRead);
@@ -100,7 +104,7 @@ public abstract class AbstractEchoSelector implements IEchoSelector {
         if (provider != null) {
             results = provider.fetchRows(objectAPIName, projection, conditions, bindParams, sortField, limitValue);
         } else {
-            results = Database.queryWithBinds(this.query, bindParams, AccessLevel.USER_MODE);
+            results = Database.queryWithBinds(this.query, bindParams, asSystem ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE);
         }
 
         // Handle the limit value logic as before

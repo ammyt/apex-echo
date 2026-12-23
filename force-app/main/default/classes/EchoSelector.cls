@@ -1,4 +1,4 @@
-public class EchoSelector extends AbstractEchoSelector {
+public inherited sharing class EchoSelector extends AbstractEchoSelector {
 
     // Private constructor to enforce the use of factory method
     private EchoSelector(String objectAPIName) {
