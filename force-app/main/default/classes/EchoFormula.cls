@@ -159,7 +159,10 @@ public inherited sharing class EchoFormula {
     return (Boolean) compiled.evaluate(row) == true;
   }
   public List<Boolean> evaluateRows(List<SObject> rows, Map<Id, SObject> prior) {
-    return evaluatePrepared(parents.prepare(rows), prior);
+    return evaluateRows(rows, prior, null);
+  }
+  public List<Boolean> evaluateRows(List<SObject> rows, Map<Id, SObject> prior, EchoParents.Reader loader) {
+    return evaluatePrepared(parents.prepare(rows, loader), prior);
   }
   public List<Boolean> evaluatePrepared(List<SObject> rows, Map<Id, SObject> prior) {
     List<Boolean> results = new List<Boolean>();

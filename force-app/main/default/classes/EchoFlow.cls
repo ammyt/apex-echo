@@ -44,6 +44,14 @@ public inherited sharing class EchoFlow {
     }
 
     public static void applyChanges(List<SObject> changed,String fields) {
+        EchoBeforeSave.Request req=new EchoBeforeSave.Request();
+        req.records=changed; req.fields=fields;
+        applyRequest(req);
+    }
+    public static void applyRequest(EchoBeforeSave.Request req) {
+        List<SObject> changed=req.records;
+        String fields=req.fields;
+        Boolean strict=EchoActionAccess.resolve(req.executionMode)==EchoActionAccess.USER_MODE;
         if (active == null || active.phase != 'BEFORE' ||
             (active.operation != 'INSERT' && active.operation != 'UPDATE')) {
             throw new EchoEngine.ConfigurationException('Update Triggering Records requires a registered before-insert or before-update Flow.');
@@ -51,6 +59,9 @@ public inherited sharing class EchoFlow {
         if (changed == null || changed.size()!=active.rows.size() || String.isBlank(fields)) {
             throw new EchoEngine.ConfigurationException('Choose fields and pass every triggering record once in its original order.');
         }
+        Schema.DescribeSObjectResult target = active.rows[0].getSObjectType().getDescribe();
+        if (strict && !(active.operation=='INSERT' ? target.isCreateable() : target.isUpdateable()))
+            throw new EchoEngine.ConfigurationException('Cannot write triggering object');
         Map<String,Schema.SObjectField> allowed = active.rows[0].getSObjectType().getDescribe().fields.getMap();
         Set<String> names = new Set<String>();
         for (String token : fields.split(',')) {
@@ -58,7 +69,7 @@ public inherited sharing class EchoFlow {
             if (field==null || token.trim()=='Id') throw new EchoEngine.ConfigurationException('Invalid field '+token);
             Schema.DescribeFieldResult info = field.getDescribe();
             if (info.isCalculated() || info.isAutoNumber() ||
-                !(active.operation=='INSERT' ? info.isCreateable() : info.isUpdateable())) {
+                (strict && !(active.operation=='INSERT' ? info.isCreateable() : info.isUpdateable()))) {
                 throw new EchoEngine.ConfigurationException('Cannot set field '+token);
             }
             names.add(info.getName());

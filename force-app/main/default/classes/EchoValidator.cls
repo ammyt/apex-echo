@@ -1,5 +1,6 @@
 // Dispatch-local only. Validation never changes values, so eligible rows remain stable.
 public inherited sharing class EchoValidator {
+  private EchoParents.Reader loader;
   private List<SObject> rows, prepared;
   private Map<Id, SObject> prior;
   private String api, op;
@@ -21,6 +22,17 @@ public inherited sharing class EchoValidator {
     Map<Id, SObject> previous,
     List<EchoAction__mdt> rules
   ) {
+    this(objectName, operation, inputRows, previous, rules, null);
+  }
+  public EchoValidator(
+    String objectName,
+    String operation,
+    List<SObject> inputRows,
+    Map<Id, SObject> previous,
+    List<EchoAction__mdt> rules,
+    EchoParents.Reader parentReader
+  ) {
+    loader = parentReader;
     rows = inputRows;
     prior = previous;
     api = objectName;
@@ -45,7 +57,7 @@ public inherited sharing class EchoValidator {
     }
     // Never prefetch a gated rejection formula for rows that could be skipped.
     if (batch.edges() > 0)
-      prepared = batch.prepare(rows);
+      prepared = batch.prepare(rows, loader);
   }
   public List<SObject> selectEligible(EchoAction__mdt rule) {
     String expr = rule.EntryCondition__c;
@@ -103,7 +115,7 @@ public inherited sharing class EchoValidator {
         }
       }
     } else
-      flags = plan.evaluateRows(selected, prior);
+      flags = plan.evaluateRows(selected, prior, loader);
     if (timed) {
       profile.evaluationCpu += Limits.getCpuTime() - started;
       profile.evaluated += calls;

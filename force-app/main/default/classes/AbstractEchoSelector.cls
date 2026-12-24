@@ -94,10 +94,12 @@ public abstract inherited sharing class AbstractEchoSelector implements IEchoSel
         List<SObject> results;
         // Injected sources and arbitrary SOQL always execute unchanged. Verify the
         // actual query too, since subclasses can customize the protected query.
-        if (!asSystem && !bypassCache && source==null && sortField==null && limitValue==null &&
+        if (!bypassCache && source==null && sortField==null && limitValue==null &&
             projection!=null && conditions.size()==1 &&
             query.equals('SELECT '+projection+' FROM '+getSObjectType().getDescribe().getName()+' WHERE '+conditions[0])) {
-            results=EchoCache.tryRead(objectAPIName,projection,conditions,bindParams,forceRead);
+            results=asSystem
+                ? new EchoCache.SystemReader().tryRead(objectAPIName,projection,conditions,bindParams,forceRead)
+                : EchoCache.tryRead(objectAPIName,projection,conditions,bindParams,forceRead);
             if (results!=null) return results;
         }
         EchoSelectorSource provider = source == null ? EchoStore.current().source() : source;

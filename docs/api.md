@@ -4,9 +4,114 @@ Install the framework from `force-app`. Examples using CustomerService, Managed 
 
 The example project uses API 65.0. Use Echo.start() only in Apex tests. Services resolve EchoStore.current() at call time. In the examples below, paste test snippets inside a test method unless the snippet already defines a class.
 
+## Execution context and permissions
+
+### Apex selectors and writes
+
+Echo defaults to user mode for native reads and writes, including calls from a without sharing class. This checks object permissions, field access and sharing. Explicit system mode bypasses object and field permissions. The calling Apex sharing context governs system queries. Use a with sharing service when record visibility must be enforced.
+
+Pass a readable Account ID to this example. The mode setters mutate the builder and return it for chaining. The last choice before executeQuery() wins. Use fresh builders for independent operations.
+
+~~~apex
+public with sharing class AccountReader {
+    public static void inspect(Id accountId) {
+        IEchoSelector q = EchoSelector.of('Account').over('Id,Name')
+            .filter('Id = :key')
+            .bindParams(new Map<String,Object>{'key' => accountId});
+        List<Account> visible = (List<Account>) q.executeQuery();
+        List<Account> internalRows = (List<Account>) q.systemMode().executeQuery();
+        List<Account> checkedAgain = (List<Account>) q.userMode().executeQuery();
+    }
+}
+~~~
+
+EchoStore.current() and EchoStore.userMode() use user-mode writes on the platform. Keep system writes inside a trusted service. Run this example in a test method with Account create and edit access.
+
+~~~apex
+Account a = new Account(Name='Echo sample');
+EchoStore.current().insertRecords(new List<Account>{a});
+a.Name = 'Updated by user';
+EchoStore.userMode().updateRecords(new List<Account>{a});
+EchoStore.systemMode().deleteRecords(new List<Account>{a});
+~~~
+
+During an Echo.start() session both store accessors target the memory provider. Use native tests with restricted users to verify real Salesforce permissions and sharing. Implement both mode setters if you supply your own IEchoSelector implementation.
+
+### What happens when a system read asks for more fields?
+
+For eligible ID queries, Echo can reuse a positive user result for the same actor and store. Every requested ID must be present. Additional system fields stay in a separate projection. An unknown ID, a cached miss or a lookup query causes the system read to bypass this optimization.
+
+~~~apex
+// In a native test, use an existing readable Account.
+Id key = accountId;
+Map<String,Object> args = new Map<String,Object>{'key' => key};
+EchoCache.clear();
+EchoCache.resetStats();
+IEchoSelector basic = EchoSelector.of('Account').over('Id,Name')
+    .filter('Id = :key').bindParams(args);
+basic.executeQuery();
+IEchoSelector more = EchoSelector.of('Account').over('Id,Name,Phone')
+    .filter('Id = :key').bindParams(args).systemMode();
+more.executeQuery(); // Fill the system projection.
+more.executeQuery(); // Reuse it.
+basic.executeQuery(); // Still requests only Id and Name.
+EchoCache.Stats stats = EchoCache.stats();
+System.debug(stats.systemFills);
+System.debug(stats.systemColumnsFetched);
+System.debug(stats.systemHits);
+System.debug(stats.systemBypasses);
+~~~
+
+Eviction removes both projections. Echo writes invalidate cached data. After external changes that Echo cannot observe, clear the cache before reading again. Raw SOQL always goes directly to Salesforce.
+
+### Flow Builder · Execution Context
+
+Open Get Records, Create Records, Update Records, Delete Records or Update Triggering Records in the Echo category. Choose Execution Context on each action, including actions in native subflows. Changing the Flow’s own run mode does not change this input. The setting governs that action only. It does not filter recordsIn or recordsPrior.
+
+UserMode is the default for an omitted or blank executionMode. Assign Echo_Flow_Actions for invocable Apex access and grant the necessary object, field and record access separately.
+
+SystemModeWithSharing requires Echo_System_With_Sharing. It bypasses object and field permissions while retaining record sharing for reads. For example, a rep can read a protected field on a visible Contact.
+
+SystemModeWithoutSharing requires Echo_System_Without_Sharing. It also bypasses record sharing. A private Contact can be returned. Each permission set grants its own custom permission. Only assign the required one to trusted running users because it can authorize elevated actions outside the intended Flow too.
+
+Examples of action inputs in Apex. Set the normal record inputs before calling run. EchoActionAccess.normalize checks the value. EchoActionAccess.resolve also checks the running user’s grant and throws if missing.
+
+~~~apex
+EchoGetRecords.Request readReq = new EchoGetRecords.Request();
+readReq.executionMode = EchoActionAccess.normalize(null);
+Assert.areEqual('UserMode', readReq.executionMode);
+EchoCreateRecords.Request createReq = new EchoCreateRecords.Request();
+createReq.executionMode = EchoActionAccess.USER_MODE;
+EchoUpdateRecords.Request editReq = new EchoUpdateRecords.Request();
+editReq.executionMode = EchoActionAccess.SYSTEM_WITH_SHARING;
+EchoDeleteRecords.Request deleteReq = new EchoDeleteRecords.Request();
+deleteReq.executionMode = EchoActionAccess.SYSTEM_WITHOUT_SHARING;
+EchoBeforeSave.Request beforeReq = new EchoBeforeSave.Request();
+beforeReq.executionMode = EchoActionAccess.resolve('UserMode');
+~~~
+
+Invalid values, missing grants and inconsistent modes within a batch fail. Update Triggering Records accepts one registered batch and changes selected fields on the ordered trigger rows without another save. Both system choices bypass object and field permission checks there. Neither performs a new record lookup.
+
+Why choose explicitly? In our private Contact lab, native Get Records in system mode without sharing returned two Contacts. The inherited-sharing invocable returned one at both Apex API 65 and 68. Echo therefore gives each action its own setting.
+
+### Registered validation and private parents
+
+For native registered validation rules and their entry conditions, the engine loads parent data in system mode without sharing. Its private cache lasts for one validation dispatch. These records never populate the ordinary selector cache. Direct formula evaluations and ordinary action entry conditions retain their normal access checks.
+
+For example, a Contact rule can reject a save when Account.Rating is Hot. A user who cannot read the Account still sees the configured error. Use a neutral message such as “This contact requires review.” Even a rejection can reveal something about the parent.
+
+### Validate a checkout without installing it
+
+From the repository or full project, replace personal with the alias of your test org. The lab includes API 67 callers. The full run includes the optional Account application.
+
+~~~bash
+bash scripts/validate-380.sh personal lab
+bash scripts/validate-380.sh personal full
+~~~
+
 ## EchoStore & IEchoStore
 
-Use the current provider for every business write. In production, the platform provider runs user-mode DML. During a memory session the same methods dispatch registered automation against local snapshots.
+Use the current provider for every business write. Native DML defaults to user mode. EchoStore.systemMode() explicitly selects system DML. During a memory session the same methods dispatch registered automation against local snapshots.
 
 ### `EchoStore.current()`
 
@@ -1218,7 +1323,7 @@ try {
 
 ### `Relationship paths`
 
-Up to three non-polymorphic parent hops per path and five distinct links per formula. No spaces around dots. Missing or inaccessible referenced parents can raise an error.
+Up to three non-polymorphic parent hops per path and five distinct links per formula. No spaces around dots. Direct formula calls can fail on inaccessible parents. Registered native validation loads parents in system mode. Missing parents can still cause errors.
 
 The Contact points to the seeded Account. Parent lookup stays in memory.
 
@@ -1830,7 +1935,7 @@ In Flow Builder the custom editor builds these settings. The low-level memory se
 
 ## Selectors & query sources
 
-Build a fresh selector for each query. The same chain runs via Database.queryWithBinds in user mode or the current store’s source. Use fixed or validated identifiers and bind the values.
+Build a fresh selector for each query. The same chain runs via Database.queryWithBinds in user mode by default or the current store’s source. Use fixed or validated identifiers and bind the values.
 
 ### `EchoSelector.of(String api).over(String fields)`
 
@@ -2612,11 +2717,11 @@ EchoStore, IEchoStore, AbstractEchoSelector, IEchoSelector, EchoSelector, EchoSe
 
 ### `Flow`
 
-EchoFlow, EchoBeforeSave, EchoGetRecords, EchoRecordFilter, EchoCreateRecords, EchoUpdateRecords, EchoDeleteRecords. EchoRead and EchoWrite are Apex helpers. Echo_Flow_Actions grants access to the five invocable classes.
+EchoActionAccess, EchoFlow, EchoBeforeSave, EchoGetRecords, EchoRecordFilter, EchoCreateRecords, EchoUpdateRecords, EchoDeleteRecords. EchoRead and EchoWrite are Apex helpers. Echo_Flow_Actions grants access to the five invocable classes.
 
 ### `Administration`
 
-EchoHealth, EchoAdmin, echoConsole, echoBeforeEditor, echoGetEditor, echoFieldSearch, registry tab, custom permissions and admin permission sets.
+EchoHealth, EchoAdmin, echoConsole, echoExecutionMode, echoWriteEditor, echoBeforeEditor, echoGetEditor, echoFieldSearch, registry tab, custom permissions and admin permission sets.
 
 ### `Test support`
 
@@ -2632,7 +2737,7 @@ CustomerService, AccountSelector, IntakeNormalize, IntakeReview, IntakeTaskNote,
 
 ### `Included checks`
 
-Framework tests include EchoActionsTest, EchoCacheTest, EchoFilterTest, EchoReleaseTest, EchoIndexTest and EchoSelectorSourceTest. EchoMemoryTest and EchoNativeTest belong to the optional demo. Optional benchmark classes are packaged separately under benchmarks/.
+Framework tests include EchoAccessTest, EchoCoreTest, EchoHealthTest, EchoActionsTest, EchoCacheTest, EchoFilterTest, EchoReleaseTest, EchoIndexTest and EchoSelectorSourceTest. EchoMemoryTest and EchoNativeTest belong to the optional demo. Optional benchmark classes are packaged separately under benchmarks/.
 
 ## Errors & troubleshooting
 

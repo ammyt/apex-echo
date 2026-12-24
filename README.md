@@ -1,8 +1,16 @@
-# Apex Echo
+# Apex Echo 3.8.0
 
 [Developer guide](https://ammyt.github.io/apex-echo/) · [Interactive example](https://ammyt.github.io/apex-echo/#example) · [Benchmarks](https://ammyt.github.io/apex-echo/#benchmarks) · [API](https://ammyt.github.io/apex-echo/#api)
 
 Test the same registered Apex actions, validation rules and autolaunched Flows in a memory session or through Salesforce triggers. Use the same service in both environments and choose which registered actions to run in each test.
+
+## Choosing an execution context
+
+Native selectors and store writes default to user mode. Use `.systemMode()` explicitly in trusted Apex. System queries follow the Apex sharing context. Echo stores additional system fields separately from user results. In memory, both modes use the selected store. Verify real permissions in a native test.
+
+In Flow Builder, set **Execution Context** on each Echo action. Leave **User Mode** selected for the demo. System actions require the corresponding custom permission for the running user, even inside a system Flow. Grant these permissions only to trusted users. See the [interactive preview](https://ammyt.github.io/apex-echo/#access-preview) and [code examples](docs/api.md#execution-context-and-permissions).
+
+Registered native validation can read private parents. Write error messages that do not disclose protected values.
 
 ## Install Echo
 
@@ -19,13 +27,15 @@ The framework lives in `force-app/`. Its manifest is `manifest/package.xml`. It 
 | Permission set | Purpose |
 | --- | --- |
 | Echo_Flow_Actions | Grants Apex access to all five Echo Flow actions. No business fields or registry administration. |
+| Echo_System_With_Sharing | Optional. Allows system actions that respect record sharing and bypass object and field permissions. |
+| Echo_System_Without_Sharing | Optional. Allows system actions that also bypass record sharing. |
 | Echo_Registry_Admin | Opens the registry, reviews drafts and exports XML. |
 | Echo_Registry_Deployer | Adds direct deployment to registry admin access. Salesforce deployment permissions also apply. |
 
 Run framework tests independently.
 
 ```bash
-sf apex run test -o my-dev-org --class-names EchoHealthTest --class-names EchoReleaseTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
+sf apex run test -o my-dev-org --class-names EchoAccessTest --class-names EchoCoreTest --class-names EchoHealthTest --class-names EchoReleaseTest --class-names EchoIndexTest --class-names EchoCacheTest --class-names EchoFilterTest --class-names EchoActionsTest --class-names EchoSelectorSourceTest --result-format human --code-coverage --wait 30
 ```
 
 ## Optional Account intake demo
@@ -96,4 +106,4 @@ Use a new checkpoint directory for performance testing. Install the demo before 
 python3 benchmarks/validation362/run.py -o my-dev-org --deploy --all --runs 3 --output benchmark-results/validation363
 ```
 
-The published results are for 3.6.2. Keep the 3.6.3 results separate.
+The published results are for 3.6.2. Report measurements for newer versions separately.

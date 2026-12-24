@@ -1,0 +1,8 @@
+<template>
+    <div class="slds-m-bottom_medium">
+        <lightning-combobox label="Execution Context" value={selected} options={options}
+            onchange={choose} required field-level-help="Applies to this Echo action only. The Flow run mode does not change it.">
+        </lightning-combobox>
+        <p class="slds-m-top_x-small slds-text-body_small" aria-live="polite">{help}</p>
+    </div>
+</template>

@@ -41,6 +41,7 @@
         <members>IEchoAction</members>
         <members>IEchoSelector</members>
         <members>IEchoStore</members>
+        <members>EchoActionAccess</members>
         <name>ApexClass</name>
     </types>
     <types>
@@ -67,6 +68,8 @@
     <types>
         <members>Deploy_Echo_Registry</members>
         <members>Manage_Echo_Registry</members>
+        <members>Echo_System_With_Sharing</members>
+        <members>Echo_System_Without_Sharing</members>
         <name>CustomPermission</name>
     </types>
     <types>
@@ -78,12 +81,16 @@
         <members>echoConsole</members>
         <members>echoFieldSearch</members>
         <members>echoGetEditor</members>
+        <members>echoExecutionMode</members>
+        <members>echoWriteEditor</members>
         <name>LightningComponentBundle</name>
     </types>
     <types>
         <members>Echo_Flow_Actions</members>
         <members>Echo_Registry_Admin</members>
         <members>Echo_Registry_Deployer</members>
+        <members>Echo_System_With_Sharing</members>
+        <members>Echo_System_Without_Sharing</members>
         <name>PermissionSet</name>
     </types>
     <version>65.0</version>

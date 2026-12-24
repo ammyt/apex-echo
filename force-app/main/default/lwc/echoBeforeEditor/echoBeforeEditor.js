@@ -23,6 +23,8 @@ export default class EchoBeforeEditor extends LightningElement {
             .map(v=>({...opt(v.name+' · '+v.objectType,v.name),objectType:v.objectType}));
     }
     val(k){return Object.prototype.hasOwnProperty.call(this.draft,k)?this.draft[k]:this.inputs.find(i=>i.name===k)?.value;}
+    get executionMode(){return this.val('executionMode') || 'UserMode';}
+    changeMode(e){this.put('executionMode',e.detail.value);}
     get resource(){return String(this.val('records')||'').replace(/^\{!|\}$/g,'');}
     get source(){return this.collections.find(r=>r.value===this.resource)?.objectType;}
     get target(){return this.reading?this.val('targetObject'):this.source;}

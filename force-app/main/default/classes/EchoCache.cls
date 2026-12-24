@@ -2,11 +2,16 @@
 public with sharing class EchoCache {
     public class Stats {
         public Integer requests=0, hits=0, misses=0, bypasses=0, fetches=0;
+        public Integer systemHits=0, systemFills=0, systemBypasses=0;
+        public Integer systemColumnsFetched=0; // Sum of non-Id columns across system fills.
         public Integer relatedHits=0, relatedFetches=0, relatedKeys=0, relatedRows=0;
         public Integer loadedIds=0, invalidations=0, cachedRecords=0, negativeRecords=0;
     }
     private class Entry {
         SObject row;
+        // Never merge system fields into the user-visible projection. Eviction removes both.
+        SObject systemRow;
+        Set<String> systemLoaded; // Includes selected nulls. Never shared with the user entry.
         Set<String> loaded; // Shared immutable projection until enrichment.
     }
     private static final Integer MAX_IDS=1000;
@@ -84,6 +89,122 @@ public with sharing class EchoCache {
         }
         EchoSelector.of(api).over(String.join(new List<String>(cols),','))
             .filter('Id IN :ids').bindParams(new Map<String,Object>{'ids'=>ids}).executeQuery();
+    }
+
+    // A positive user read proves membership only for that ID, actor and store.
+    // Unknown, negative and lookup results cannot establish complete system membership.
+    public inherited sharing class SystemReader {
+        public List<SObject> tryRead(String api,String projection,List<String> conditions,
+                Map<String,Object> binds,Boolean forceRead) {
+            syncContext();
+            counters.requests++;
+            List<SObject> result=readVisible(api,projection,conditions,binds,forceRead);
+            if (result==null) {
+                counters.systemBypasses++;
+                counters.bypasses++;
+            }
+            return result;
+        }
+        private List<SObject> readVisible(String api,String projection,List<String> conditions,
+                Map<String,Object> binds,Boolean forceRead) {
+            if (!enabled || entries.isEmpty() || conditions.size()!=1 || binds.size()!=1 ||
+                String.isBlank(projection) || projection.endsWith(',') || highHeap()) return null;
+            Matcher matchKey=BY_KEY.matcher(conditions[0]);
+            if (!matchKey.matches() || matchKey.group(1)!='Id') return null;
+            Object bound=binds.get(matchKey.group(3));
+            Set<Id> ids;
+            if (matchKey.group(2).trim()=='IN' && bound instanceof Set<Id>) ids=(Set<Id>)bound;
+            else if (matchKey.group(2).trim()=='=' && bound instanceof Id) ids=new Set<Id>{(Id)bound};
+            if (ids==null || ids.isEmpty() || ids.size()>MAX_IDS || ids.contains(null)) return null;
+            if (forceRead==true) { invalidate(ids); return null; }
+            Schema.SObjectType kind=EchoDescribe.resolve(api);
+            if (kind==null || !kind.getDescribe().isQueryable()) return null;
+            String canonical=kind.getDescribe().getName();
+            Set<String> cols=new Set<String>();
+            for (String token:projection.split(',')) {
+                Schema.SObjectField field=EchoDescribe.fieldFor(canonical,token.trim());
+                if (field==null) return null;
+                Schema.DescribeFieldResult d=field.getDescribe();
+                if (!d.getName().equalsIgnoreCase(token.trim()) || d.isCalculated() || d.isEncrypted() ||
+                    UNSUPPORTED.contains(String.valueOf(d.getType()).toUpperCase()) ||
+                    d.getLength()>4000 || !cols.add(d.getName())) return null;
+            }
+            cols.add('Id');
+            if (cols.size()>MAX_FIELDS) return null;
+            // Make one bulk request for the union of missing columns on incomplete IDs.
+            Set<String> needed=new Set<String>{'Id'};
+            Set<Id> missing=new Set<Id>();
+            for (Id key:ids) {
+                Entry item=entries.get(key);
+                if (item==null || item.row==null || key.getSObjectType()!=kind) return null;
+                if (item.systemLoaded==null) {
+                    missing.add(key);
+                    if (needed.size()!=cols.size()) needed.addAll(cols);
+                } else if (!item.systemLoaded.containsAll(cols)) {
+                    Integer width=item.systemLoaded.size();
+                    for (String col:cols) {
+                        if (!item.systemLoaded.contains(col)) {
+                            needed.add(col);
+                            width++;
+                        }
+                    }
+                    if (width>MAX_FIELDS) return null;
+                    missing.add(key);
+                }
+            }
+            if (missing.isEmpty()) {
+                counters.hits++;
+                counters.systemHits++;
+            } else {
+                counters.misses++;
+                counters.fetches++;
+                counters.loadedIds+=missing.size();
+                counters.systemColumnsFetched+=needed.size()-1;
+                String selected=String.join(new List<String>(needed),',');
+                EchoSelectorSource provider=EchoStore.current().source();
+                Map<String,Object> params=new Map<String,Object>{'ids'=>missing};
+                List<SObject> found;
+                if (provider!=null) {
+                    found=provider.fetchRows(canonical,selected,new List<String>{'Id IN :ids'},params,null,null);
+                } else {
+                    String soql='SELECT '+selected+' FROM '+canonical+' WHERE Id IN :ids';
+                    found=Database.queryWithBinds(soql,params,AccessLevel.SYSTEM_MODE);
+                }
+                // A partial projection cannot answer the original query after a visibility change.
+                Set<Id> remaining=missing.clone();
+                for (SObject fresh:found) {
+                    if (!remaining.remove(fresh.Id)) { invalidate(ids); return null; }
+                }
+                if (!remaining.isEmpty()) { invalidate(ids); return null; }
+                for (SObject fresh:found) {
+                    Entry target=entries.get(fresh.Id);
+                    if (target.systemLoaded==null) {
+                        target.systemRow=fresh;
+                        target.systemLoaded=needed; // Immutable until copied on enrichment.
+                    } else {
+                        SObject combined=target.systemRow.clone(true,false,true,true);
+                        Set<String> merged=target.systemLoaded.clone();
+                        for (String col:needed) {
+                            if (merged.add(col)) combined.put(col,fresh.get(col));
+                        }
+                        target.systemRow=combined;
+                        target.systemLoaded=merged;
+                    }
+                }
+                counters.systemFills++;
+            }
+            List<SObject> output=(List<SObject>)Type.forName('List<'+canonical+'>').newInstance();
+            for (Id key:ids) {
+                Entry item=entries.get(key);
+                if (item.systemLoaded.size()==cols.size()) {
+                    output.add(item.systemRow.clone(true,false,true,true));
+                } else {
+                    output.add(project(kind,cols,item.systemRow));
+                }
+            }
+            if (highHeap()) clear();
+            return output;
+        }
     }
 
     // A null return requests normal execution with the original query and binds.

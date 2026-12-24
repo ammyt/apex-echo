@@ -193,4 +193,37 @@ private class EchoCacheTest {
             Assert.areEqual(2,Limits.getQueries()-startQueries);
         } finally { EchoCache.setEnabled(true); }
     }
+
+    @IsTest static void validationReadsAreLocal() {
+        Account rootRow=new Account(Name='EchoRoot');
+        insert rootRow;
+        Account parent=new Account(Name='EchoParent',ParentId=rootRow.Id);
+        insert parent;
+        EchoEngine.routes=new Map<String,List<EchoAction__mdt>>{
+            'Account:UPDATE:VALIDATION'=>new List<EchoAction__mdt>{
+                rule('NestedA','Parent.Parent.Name = "EchoRoot"','Name = "Check"'),
+                rule('NestedB','Parent.Parent.Name = "Other"','Name = "Check"')
+            }};
+        EchoCache.clear();
+        for (Boolean reuse:new List<Boolean>{true,false}) {
+            EchoCache.setEnabled(reuse);
+            try {
+                Account child=new Account(Name='Check',ParentId=parent.Id);
+                Account skipped=new Account(Name='Skip',ParentId=parent.Id);
+                Integer beforeCount=Limits.getQueries();
+                EchoEngine.dispatch('UPDATE','VALIDATION',new List<Account>{child,skipped},null);
+                Assert.areEqual(reuse ? 2 : 4,Limits.getQueries()-beforeCount);
+                Assert.areEqual('NestedA',child.getErrors()[0].getMessage());
+                Assert.isFalse(skipped.hasErrors());
+                Assert.isNull(child.getSObject('Parent'));
+                Assert.areEqual(0,EchoCache.stats().cachedRecords);
+            } finally { EchoCache.setEnabled(true); }
+        }
+        // A subsequent dispatch must read the new state, even in this transaction.
+        rootRow.Name='Changed';
+        update rootRow;
+        Account again=new Account(Name='Check',ParentId=parent.Id);
+        EchoEngine.dispatch('UPDATE','VALIDATION',new List<Account>{again},null);
+        Assert.isFalse(again.hasErrors());
+    }
 }

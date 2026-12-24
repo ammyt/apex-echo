@@ -1,4 +1,6 @@
 public interface IEchoSelector {
+    IEchoSelector userMode();
+    IEchoSelector systemMode();
     IEchoSelector filter(String condition);
     IEchoSelector orderBy(String field);
     IEchoSelector setLimit(Integer limitRecords);

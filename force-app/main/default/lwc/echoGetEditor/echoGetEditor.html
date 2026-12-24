@@ -1,5 +1,6 @@
 <template>
  <div class="editor">
+    <c-echo-execution-mode value={executionMode} onselection={changeMode}></c-echo-execution-mode>
   <c-echo-field-search name="targetObject" label="Object" placeholder="Search objects…" options={objects} value={target} onselection={change}></c-echo-field-search>
   <template lwc:if={target}>
    <lightning-combobox label="Records to search" name="scopeMode" value={mode} options={modes} onchange={change}></lightning-combobox>

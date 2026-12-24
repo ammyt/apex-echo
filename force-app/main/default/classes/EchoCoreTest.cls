@@ -1,12 +1,15 @@
 @IsTest
 private class EchoCoreTest {
     @TestSetup static void registryAccess() {
+        grantSets(new Set<String>{'Echo_Registry_Admin','Echo_Registry_Deployer'});
+    }
+    private static void grantSets(Set<String> names) {
         Id actorId=UserInfo.getUserId();
         Set<Id> assigned=new Set<Id>();
         for (PermissionSetAssignment item:[SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId=:actorId])
             assigned.add(item.PermissionSetId);
         List<PermissionSetAssignment> missing=new List<PermissionSetAssignment>();
-        for (PermissionSet ps:[SELECT Id FROM PermissionSet WHERE Name IN ('Echo_Registry_Admin','Echo_Registry_Deployer')]) {
+        for (PermissionSet ps:[SELECT Id FROM PermissionSet WHERE Name IN :names AND NamespacePrefix=null]) {
             if (!assigned.contains(ps.Id)) missing.add(new PermissionSetAssignment(AssigneeId=actorId,PermissionSetId=ps.Id));
         }
         if (!missing.isEmpty()) insert missing;
@@ -146,5 +149,75 @@ private class EchoCoreTest {
             Assert.areEqual('Original',prior.Name);
             Assert.isNull(EchoFlow.active);
         } finally { db.stop(); }
+    }
+
+    private static EchoGetRecords.Request accountRead(String mode) {
+        EchoGetRecords.Request req=new EchoGetRecords.Request();
+        req.targetObject='Account';
+        req.scopeMode='OBJECT';
+        req.fields='Id,Name';
+        req.executionMode=mode;
+        return req;
+    }
+    @IsTest static void rejectInvalidContexts() {
+        Assert.areEqual('UserMode',EchoActionAccess.resolve(null));
+        Assert.areEqual('UserMode',EchoActionAccess.resolve(' '));
+        Integer queries=Limits.getQueries();
+        for (String mode:new List<String>{'SystemModeWithoutSharing','unknown','usermode'}) {
+            try {
+                EchoGetRecords.run(new List<EchoGetRecords.Request>{accountRead(null),accountRead(mode)});
+                Assert.fail('Accepted invalid read context');
+            } catch (EchoEngine.ConfigurationException ex) { Assert.isNotNull(ex); }
+            EchoCreateRecords.Request a=new EchoCreateRecords.Request();
+            a.records=new List<Account>{new Account(Name='Never insert')};
+            EchoCreateRecords.Request b=new EchoCreateRecords.Request();
+            b.executionMode=mode;
+            try {
+                EchoCreateRecords.run(new List<EchoCreateRecords.Request>{a,b});
+                Assert.fail('Accepted invalid write context');
+            } catch (EchoEngine.ConfigurationException ex) { Assert.isNotNull(ex); }
+        }
+        Assert.areEqual(queries,Limits.getQueries());
+        Assert.areEqual(0,Limits.getDmlStatements());
+    }
+    @IsTest static void actionContextsInMemory() {
+        grantSets(new Set<String>{'Echo_System_With_Sharing','Echo_System_Without_Sharing'});
+        System.runAs(new User(Id=UserInfo.getUserId())) {
+            Echo db=Echo.start();
+            try {
+                Integer queries=Limits.getQueries(), writes=Limits.getDmlStatements();
+                for (String mode:new List<String>{'SystemModeWithSharing','SystemModeWithoutSharing','UserMode'}) {
+                    Account a=new Account(Name='First');
+                    EchoBeforeSave.Request changeReq=new EchoBeforeSave.Request();
+                    changeReq.records=new List<Account>{new Account(Name='Changed')};
+                    changeReq.fields='Name';
+                    changeReq.executionMode=mode;
+                    EchoFlow.active=new EchoContext('INSERT','BEFORE',new List<Account>{a},null);
+                    try {
+                        EchoBeforeSave.run(new List<EchoBeforeSave.Request>{changeReq});
+                    } finally { EchoFlow.active=null; }
+                    Assert.areEqual('Changed',a.Name);
+                    EchoCreateRecords.Request createReq=new EchoCreateRecords.Request();
+                    createReq.records=new List<Account>{a};
+                    createReq.executionMode=mode;
+                    EchoCreateRecords.run(new List<EchoCreateRecords.Request>{createReq});
+                    EchoUpdateRecords.Request edit=new EchoUpdateRecords.Request();
+                    edit.executionMode=mode;
+                    edit.records=new List<Account>{new Account(Id=a.Id,Name='Updated')};
+                    EchoUpdateRecords.run(new List<EchoUpdateRecords.Request>{edit});
+                    List<EchoGetRecords.Result> data=EchoGetRecords.run(
+                        new List<EchoGetRecords.Request>{accountRead(mode),accountRead(mode)});
+                    Assert.areEqual(2,data.size());
+                    Assert.areEqual('Updated',data[1].matches[0].get('Name'));
+                    EchoDeleteRecords.Request del=new EchoDeleteRecords.Request();
+                    del.records=data[0].matches;
+                    del.executionMode=mode;
+                    EchoDeleteRecords.run(new List<EchoDeleteRecords.Request>{del});
+                    Assert.areEqual(0,db.count(Account.SObjectType));
+                }
+                Assert.areEqual(queries,Limits.getQueries());
+                Assert.areEqual(writes,Limits.getDmlStatements());
+            } finally { db.stop(); }
+        }
     }
 }

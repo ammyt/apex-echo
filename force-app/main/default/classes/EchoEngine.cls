@@ -18,6 +18,41 @@ public inherited sharing class EchoEngine {
   @TestVisible
   private static List<String> trace = new List<String>();
 
+  // The reader exists only for a registered native validation dispatch. Never
+  // expose it to actions, public formula helpers or the transaction record cache.
+  private without sharing class ValidationReader implements EchoParents.Reader {
+    private Map<Id,SObject> saved = new Map<Id,SObject>();
+    private Map<Id,Set<String>> loaded = new Map<Id,Set<String>>();
+
+    public List<SObject> loadRows(String api, Set<String> columns, Set<Id> ids) {
+      Boolean reuse = EchoCache.isEnabled();
+      Set<Id> pending = new Set<Id>();
+      List<SObject> result = new List<SObject>();
+      for (Id key : ids) {
+        if (reuse && loaded.containsKey(key) && loaded.get(key).containsAll(columns))
+          result.add(saved.get(key).clone(true, false, true, true));
+        else
+          pending.add(key);
+      }
+      if (!pending.isEmpty()) {
+        String fields = String.join(new List<String>(columns), ',');
+        List<SObject> fetched = (List<SObject>) EchoSelector.of(api).over(fields)
+          .filter('Id IN :keys').bindParams(new Map<String,Object>{'keys'=>pending})
+          .systemMode().withoutCache().executeQuery();
+        // attach() mutates relationship fields. Retain only detached, flat rows.
+        if (reuse && saved.size() + fetched.size() <= 1000 && columns.size() <= 40 &&
+            Limits.getHeapSize() < Limits.getLimitHeapSize() / 2) {
+          for (SObject item : fetched) {
+            saved.put(item.Id, item.clone(true, false, true, true));
+            loaded.put(item.Id, columns);
+          }
+        }
+        result.addAll(fetched);
+      }
+      return result;
+    }
+  }
+
   private class BySequence implements Comparator<EchoAction__mdt> {
     public Integer compare(EchoAction__mdt a, EchoAction__mdt b) {
       if (a.ExecutionOrder__c == b.ExecutionOrder__c) {
@@ -176,7 +211,9 @@ public inherited sharing class EchoEngine {
       Integer started = timed ? Limits.getCpuTime() : 0;
       EchoValidator validator;
       if (phase == 'VALIDATION') {
-        validator = new EchoValidator(api, op, rows, prior, enabledActions);
+        EchoParents.Reader loader;
+        if (EchoStore.current().source() == null) loader = new ValidationReader();
+        validator = new EchoValidator(api, op, rows, prior, enabledActions, loader);
       }
       if (timed)
         profile.preparationCpu += Limits.getCpuTime() - started;

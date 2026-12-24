@@ -1,0 +1,8 @@
+<template>
+    <div class="slds-p-around_small">
+        <c-echo-execution-mode value={executionMode} onselection={changeMode}></c-echo-execution-mode>
+        <lightning-combobox required label="Record collection" options={collections}
+            value={resource} onchange={change}></lightning-combobox>
+        <p class="slds-m-top_x-small">If a resource is missing, assign it to a typed record collection variable first.</p>
+    </div>
+</template>

@@ -22,4 +22,13 @@ private class EchoSelectorSourceTest {
         Assert.areEqual('Demo',result.Name);
         Assert.areEqual(beforeCount,Limits.getQueries());
     }
+
+    @IsTest static void modesRemainFluent() {
+        IEchoSelector q=EchoSelector.of('Account').over('Id, Name').usingSource(new FakeSource())
+            .filter('Name = :n').systemMode().bindParams(new Map<String,Object>{'n'=>'Demo'})
+            .userMode().orderBy('Name DESC').setLimit(1).withoutCache().systemMode();
+        Assert.areEqual('SELECT Id, Name FROM Account WHERE Name = :n ORDER BY Name DESC LIMIT 1',q.toSOQL());
+        Assert.areEqual('Demo',((Account)q.refreshCache().userMode().executeQuery()).Name);
+        Assert.areEqual(0,Limits.getQueries());
+    }
 }

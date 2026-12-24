@@ -1,3 +1,12 @@
+# Apex Echo 3.8.0
+
+- Choose user or system mode directly on Apex selectors and stores. Custom IEchoSelector implementations must implement userMode() and systemMode().
+- Reuse eligible positive ID reads and isolate system fields from user results. Track system fills, fetched columns, hits and bypasses.
+- Configure all five Flow actions independently. Existing actions with no execution mode use User Mode. Review required access before upgrading.
+- Keep system-mode permissions separate from registry administration and the Account demo.
+- Load parent data for registered native validation in a private dispatch cache, including validation entry conditions.
+- Explore the execution contexts in the developer guide. Run the optional security lab from the full checkout.
+
 # Apex Echo 3.6.3 · release candidate
 
 - Inspect registry metadata from the console, trusted Apex or CI. Active errors, order collisions, inactive configuration problems and manual Flow reviews are distinct.

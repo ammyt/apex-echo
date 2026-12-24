@@ -57,23 +57,26 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
         return String.valueOf(a).toLowerCase().compareTo(String.valueOf(b).toLowerCase());
     }
     public static Schema.DescribeFieldResult parentLink(Map<String,Schema.SObjectField> fields,String segment) {
+        return parentLink(fields,segment,true);
+    }
+    private static Schema.DescribeFieldResult parentLink(Map<String,Schema.SObjectField> fields,String segment,Boolean strict) {
         for(Schema.SObjectField f:fields.values()) {
             Schema.DescribeFieldResult d=f.getDescribe();
             if(d.getType()!=Schema.DisplayType.REFERENCE || d.getRelationshipName()!=segment) continue;
-            check(d.isAccessible(),'No read access to relationship '+segment);
+            check(!strict || d.isAccessible(),'No read access to relationship '+segment);
             check(d.getReferenceTo().size()==1,'Unsupported polymorphic relationship '+segment);
-            check(d.getReferenceTo()[0].getDescribe().isAccessible(),'No read access to related object for '+segment);
+            check(!strict || d.getReferenceTo()[0].getDescribe().isAccessible(),'No read access to related object for '+segment);
             return d;
         }
         throw new EchoEngine.ConfigurationException('Unknown relationship '+segment+'. Check its API name and namespace.');
     }
-    private static Schema.DescribeFieldResult resolve(Map<String,Schema.SObjectField> fields,Node n,String path) {
+    private static Schema.DescribeFieldResult resolve(Map<String,Schema.SObjectField> fields,Node n,String path,Boolean strict) {
         check(path==null || path.countMatches('.')<=3,'Unsupported traversal '+path+'. Use at most three parent links.');
         check(path!=null && Pattern.matches('[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){0,3}',path),'Invalid filter path');
         List<String> parts=path.split('\\.');
         n.api='';
         for(Integer j=0;j<parts.size()-1;j++){
-            Schema.DescribeFieldResult link=parentLink(fields,parts[j]);
+            Schema.DescribeFieldResult link=parentLink(fields,parts[j],strict);
             n.parents.add(link.getRelationshipName());
             n.api+=link.getRelationshipName()+'.';
             fields=link.getReferenceTo()[0].getDescribe().fields.getMap();
@@ -207,6 +210,11 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
     }
     public EchoRecordFilter(Map<String,Schema.SObjectField> fields,String jsonSpec,
             Map<String,Object> resources,String sortBy,String direction,String bindPrefix) {
+        this(fields,jsonSpec,resources,sortBy,direction,bindPrefix,EchoActionAccess.USER_MODE);
+    }
+    public EchoRecordFilter(Map<String,Schema.SObjectField> fields,String jsonSpec,
+            Map<String,Object> resources,String sortBy,String direction,String bindPrefix,String executionMode) {
+        Boolean strict = executionMode != EchoActionAccess.SYSTEM_WITH_SHARING && executionMode != EchoActionAccess.SYSTEM_WITHOUT_SHARING;
         if (String.isNotBlank(direction)) {
             check(new Set<String>{'ASC','DESC'}.contains(direction),'Invalid sort direction.');
             String column=String.isBlank(sortBy) ? 'Name' : sortBy;
@@ -215,7 +223,7 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
             check(sortToken!=null,'Unknown sort field '+column);
             Schema.DescribeFieldResult d=sortToken.getDescribe();
             sortFamily=family(d);
-            check(d.isAccessible(),'No read access to sort field '+column);
+            check(!strict || d.isAccessible(),'No read access to sort field '+column);
             check(d.isSortable(),'Field cannot be sorted '+column);
             check(sortFamily!=null && sortFamily!='picklist','Unsupported sort type '+d.getType()+' for '+column);
             sortColumn=d.getName();
@@ -231,8 +239,8 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
             check(c!=null && OPS.containsKey(c.op),'Unknown field or operator.');
             
             Node n=new Node();
-            Schema.DescribeFieldResult d=resolve(fields,n,c.field); n.kind=family(d); n.op=c.op;
-            check(d.isAccessible(),'No read access to filter field '+n.api);
+            Schema.DescribeFieldResult d=resolve(fields,n,c.field,strict); n.kind=family(d); n.op=c.op;
+            check(!strict || d.isAccessible(),'No read access to filter field '+n.api);
             check(d.isFilterable(),'Field cannot be filtered '+n.api);
             check(n.kind!=null,'Unsupported filter type '+d.getType()+' for '+n.api);
             needed.add(n.api);

@@ -1,5 +1,10 @@
 public with sharing class EchoGetRecords {
+    private without sharing class BroadRead {
+        public Object fetch(IEchoSelector builder) { return builder.executeQuery(); }
+    }
     public class Request {
+        @InvocableVariable(label='Execution Context' description='Defaults to User Mode. Elevated modes require the matching Echo permission.')
+        public String executionMode;
         @InvocableVariable(label='Source records')
         public List<SObject> records;
         @InvocableVariable(label='Source ID or lookup field')
@@ -191,11 +196,11 @@ public with sharing class EchoGetRecords {
         @InvocableVariable(label='Records')
         public List<SObject> matches;
     }
-    private static String keyField(Schema.SObjectType kind,String field) {
+    private static String keyField(Schema.SObjectType kind,String field,Boolean strict) {
         Schema.SObjectField token = EchoDescribe.resolveField(kind.getDescribe().fields.getMap(),field);
         if (token!=null) {
             Schema.DescribeFieldResult info = token.getDescribe();
-            if (!info.isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+kind.getDescribe().getName()+'.'+field);
+            if (strict && !info.isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+kind.getDescribe().getName()+'.'+field);
             if (info.getType()==Schema.DisplayType.ID || info.getType()==Schema.DisplayType.REFERENCE) return info.getName();
         }
         throw new EchoEngine.ConfigurationException('Choose an ID or lookup field on '+kind.getDescribe().getName());
@@ -207,9 +212,11 @@ public with sharing class EchoGetRecords {
         List<Result> results = new List<Result>();
         if (requests.isEmpty()) return results;
         Request first = requests[0];
+        String mode=EchoActionAccess.resolve(first.executionMode);
+        Boolean strict = mode == EchoActionAccess.USER_MODE;
         Schema.SObjectType target = EchoDescribe.resolve(first.targetObject);
         if (target==null) throw new EchoEngine.ConfigurationException('Unknown object '+first.targetObject+'. Check API name and namespace.');
-        if (!target.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+first.targetObject);
+        if (strict && !target.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+first.targetObject);
         if (!target.getDescribe().isQueryable()) throw new EchoEngine.ConfigurationException('Object cannot be queried '+first.targetObject);
         if (String.isBlank(first.fields)) throw new EchoEngine.ConfigurationException('Select fields on '+first.targetObject);
         String api = target.getDescribe().getName();
@@ -217,14 +224,14 @@ public with sharing class EchoGetRecords {
         if (related && String.isNotBlank(first.scopeMode) && first.scopeMode!='RELATED') {
             throw new EchoEngine.ConfigurationException('Invalid source mode');
         }
-        String matchKey = related ? keyField(target,first.matchField) : null;
+        String matchKey = related ? keyField(target,first.matchField,strict) : null;
         Set<String> projection = new Set<String>{'Id'};
         if (related) projection.add(matchKey);
         Map<String,Schema.SObjectField> fields = target.getDescribe().fields.getMap();
         for (String token : first.fields.split(',')) {
             Schema.SObjectField f = EchoDescribe.resolveField(fields,token.trim());
             if (f==null) throw new EchoEngine.ConfigurationException('Unknown field '+api+'.'+token);
-            if (!f.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+api+'.'+token);
+            if (strict && !f.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+api+'.'+token);
             projection.add(f.getDescribe().getName());
         }
         List<EchoRecordFilter> plans=new List<EchoRecordFilter>();
@@ -235,7 +242,7 @@ public with sharing class EchoGetRecords {
         Schema.SObjectType sourceKind;
         String sourceKey;
         for (Request req : requests) {
-            if (req.targetObject!=api || (related && req.matchField!=matchKey) || req.fields!=first.fields ||
+            if (EchoActionAccess.normalize(req.executionMode)!=mode || req.targetObject!=api || (related && req.matchField!=matchKey) || req.fields!=first.fields ||
                 req.sourceField!=first.sourceField || req.sorting!=first.sorting ||
                 req.scopeMode!=first.scopeMode || req.sortBy!=first.sortBy ||
                 !config.equals(JSON.serialize(req.criteriaJson)) ||
@@ -247,7 +254,7 @@ public with sharing class EchoGetRecords {
             if(!uniquePlans.containsKey(signature)){
                 try {
                     uniquePlans.put(signature,new EchoRecordFilter(fields,first.criteriaJson,supplied,
-                    first.sortBy,first.sorting,'i'+uniquePlans.size()+'_'));
+                    first.sortBy,first.sorting,'i'+uniquePlans.size()+'_',mode));
                 } catch (EchoEngine.ConfigurationException ex) {
                     throw new EchoEngine.ConfigurationException('Get Records ['+api+'] '+ex.getMessage(), ex);
                 }
@@ -258,7 +265,7 @@ public with sharing class EchoGetRecords {
                 for (SObject item : req.records) {
                     if (sourceKind==null) {
                         sourceKind=item.getSObjectType();
-                        sourceKey=keyField(sourceKind,req.sourceField);
+                        sourceKey=keyField(sourceKind,req.sourceField,strict);
                     }
                     if (item.getSObjectType()!=sourceKind) throw new EchoEngine.ConfigurationException('Mixed source types');
                     Id value = (Id)item.get(sourceKey);
@@ -277,7 +284,9 @@ public with sharing class EchoGetRecords {
         if (!related || !ids.isEmpty()) {
             Set<String> cols=projection.clone();
             if(evaluate) cols.addAll(plan.needed);
-            IEchoSelector builder=EchoSelector.of(api).over(String.join(new List<String>(cols),','));
+            EchoSelector builder=EchoSelector.of(api).over(String.join(new List<String>(cols),','));
+            if (strict) builder.userMode();
+            else builder.systemMode();
             if(related) builder.filter(matchKey+' IN :ids').bindParams(new Map<String,Object>{'ids'=>ids});
             Integer cap=requests.size()==1 ? first.maxRows : null;
             if(!local){
@@ -297,7 +306,7 @@ public with sharing class EchoGetRecords {
                 if(cap!=null) builder.setLimit(cap);
                 if(builder.toSOQL().length()>95000) throw new EchoEngine.ConfigurationException('Combined query too large. Simplify the filter or reduce the batch.');
             }
-            Object resultRows=builder.executeQuery();
+            Object resultRows=mode==EchoActionAccess.SYSTEM_WITHOUT_SHARING ? new BroadRead().fetch(builder) : builder.executeQuery();
             if(resultRows!=null){
                 if(!local && cap==1) found.add((SObject)resultRows);
                 else found=(List<SObject>)resultRows;

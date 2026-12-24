@@ -1,5 +1,6 @@
 <template>
     <div class="slds-p-around_small">
+    <c-echo-execution-mode triggering value={executionMode} onselection={changeMode}></c-echo-execution-mode>
         <template lwc:if={reading}>
             <h3 class="slds-text-heading_small">Get records related to a collection</h3>
             <p class="slds-m-vertical_small">For example, find Contacts whose Account ID matches any ID in recordsIn.</p>

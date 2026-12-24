@@ -1,4 +1,8 @@
 public with sharing class EchoParents {
+    // A caller can supply its own reader. Only the engine owns the validation reader.
+    public interface Reader {
+        List<SObject> loadRows(String api, Set<String> columns, Set<Id> ids);
+    }
     private Schema.SObjectType kind;
     private String foreignKey;
     private String relationship;
@@ -53,13 +57,16 @@ public with sharing class EchoParents {
         return total;
     }
     public List<SObject> prepare(List<SObject> records) {
+        return prepare(records, null);
+    }
+    public List<SObject> prepare(List<SObject> records, Reader loader) {
         if (children.isEmpty()) return records;
         List<SObject> copies = new List<SObject>();
         for (SObject item : records) copies.add(item.clone(true,true,true,true));
-        attach(copies);
+        attach(copies, loader);
         return copies;
     }
-    private void attach(List<SObject> rows) {
+    private void attach(List<SObject> rows, Reader loader) {
         for (EchoParents child : children.values()) {
             Set<Id> ids = new Set<Id>();
             for (SObject row : rows) {
@@ -69,11 +76,16 @@ public with sharing class EchoParents {
             Map<Id,SObject> found = new Map<Id,SObject>();
             if (!ids.isEmpty()) {
                 String api = child.kind.getDescribe().getName();
-                String cols = String.join(new List<String>(child.projection),',');
-                List<SObject> parents = (List<SObject>)EchoSelector.of(api).over(cols)
-                    .filter('Id IN :ids').bindParams(new Map<String,Object>{'ids'=>ids}).executeQuery();
+                List<SObject> parents;
+                if (loader == null) {
+                    String cols = String.join(new List<String>(child.projection),',');
+                    parents = (List<SObject>)EchoSelector.of(api).over(cols)
+                        .filter('Id IN :ids').bindParams(new Map<String,Object>{'ids'=>ids}).executeQuery();
+                } else {
+                    parents = loader.loadRows(api, child.projection.clone(), ids.clone());
+                }
                 if (parents.size() != ids.size()) throw new EchoEngine.ConfigurationException('Missing or inaccessible parent for '+child.relationship);
-                child.attach(parents);
+                child.attach(parents, loader);
                 for (SObject parent : parents) found.put(parent.Id,parent);
             }
             for (SObject row : rows) row.putSObject(child.relationship,found.get((Id)row.get(child.foreignKey)));
