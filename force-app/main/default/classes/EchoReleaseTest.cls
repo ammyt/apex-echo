@@ -12,6 +12,34 @@ private class EchoReleaseTest {
     }
   }
   @IsTest
+  static void typedSwitchScope() {
+    Echo db = Echo.start();
+    try {
+      EchoEngine.routes = new Map<String, List<EchoAction__mdt>>{
+        'Account:INSERT:VALIDATION' => new List<EchoAction__mdt>{rule('CheckName', 'Name = "X"', null)}
+      };
+      try {
+        db.disable(Echo.ActionType.FLOW, Echo.Stage.VALIDATION);
+        Assert.fail('Invalid pair accepted');
+      } catch (Echo.MemoryException expected) {
+        Assert.isTrue(expected.getMessage().contains('FLOW / VALIDATION'));
+      }
+      db.disable(Echo.ActionType.VALIDATION, Echo.Stage.VALIDATION);
+      db.enableOnly(new Set<String>{'CheckName'});
+      db.insertRecords(new List<Account>{new Account(Name='X')});
+      db.expectAction('CheckName').neverExecuted();
+    } finally { db.stop(); }
+
+    Echo nextSession = Echo.start();
+    try {
+      Assert.isTrue(EchoEngine.disabledPairs.isEmpty());
+      nextSession.disable(Echo.Stage.BEFORE);
+      nextSession.mockAction(Account.SObjectType, 'INSERT', 'BEFORE', new Reject());
+      nextSession.insertRecords(new List<Account>{new Account(Name='Y')});
+      nextSession.expectAction('mock:Account:INSERT:BEFORE:1').neverExecuted();
+    } finally { nextSession.stop(); }
+  }
+  @IsTest
   static void simulatedPackage() {
     Echo db = Echo.start();
     try {

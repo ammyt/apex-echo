@@ -1,5 +1,6 @@
 @IsTest
 public class Echo implements IEchoStore {
+    public enum Stage { BEFORE, VALIDATION, AFTER }
     public enum ActionType { FLOW, APEX, VALIDATION }
     public class MemoryException extends Exception {}
     public class RejectedException extends Exception {}
@@ -61,16 +62,41 @@ public class Echo implements IEchoStore {
         EchoStore.selected = db;
         return db;
     }
+    private EchoPersona persona;
+    public void asPersona(EchoPersona actor) {
+        if (actor == null) throw new MemoryException('Use clearPersona() to restore the default.');
+        switchActor(actor.copy());
+    }
+    public void clearPersona() { switchActor(null); }
+    private void switchActor(EchoPersona actor) {
+        active();
+        if (nesting != 0) throw new MemoryException('Cannot switch personas during a write.');
+        EchoCache.clear();
+        persona = actor;
+        EchoStore.simulation = actor;
+        EchoStore.simulationSystem = actor == null ? null : new SystemAdapter(this);
+    }
+    // Explicit system access applies only to this operation, never to nested actions.
+    private class SystemAdapter implements IEchoStore, EchoSelectorSource {
+        private Echo db;
+        public SystemAdapter(Echo session) { db = session; }
+        public void insertRecords(List<SObject> rows) { db.write('INSERT',rows,true); }
+        public void updateRecords(List<SObject> rows) { db.write('UPDATE',rows,true); }
+        public void deleteRecords(List<SObject> rows) { db.write('DELETE',rows,true); }
+        public EchoSelectorSource source() { return this; }
+        public List<SObject> fetchRows(String api, String projection, List<String> conditions,
+                Map<String,Object> bindings, String sortField, Integer cap) {
+            return db.readRows(api,projection,conditions,bindings,sortField,cap,true);
+        }
+    }
     public void stop() {
         if (EchoStore.selected !== this || nesting != 0) throw new MemoryException('Invalid scope');
+        if (persona != null) clearPersona();
         history.stop();
         EchoEngine.mocks=null;
         EchoCache.setEnabled(priorCaching);
+        resetActions();
         EchoStore.selected = null;
-        EchoEngine.disabledNames.clear();
-        EchoEngine.disabledTypes.clear();
-        EchoEngine.disabledPhases.clear();
-        EchoEngine.onlyNames = null;
         assertNoDatabaseAccess();
     }
     public void assertNoDatabaseAccess() {
@@ -82,13 +108,22 @@ public class Echo implements IEchoStore {
         if (EchoStore.selected !== this) throw new MemoryException('Inactive memory scope');
     }
     public void disable(ActionType kind) {
-        active(); EchoEngine.disabledTypes.add(kind.name());
+        active();
+        if (kind == null) throw new MemoryException('Action type is required');
+        EchoEngine.disabledTypes.add(kind.name());
     }
     public void disableAction(String name) { active(); EchoEngine.disabledNames.add(name); }
-    public void disableStage(String phase) {
+    public void disable(Stage phase) {
         active();
-        if (!new Set<String>{'BEFORE','VALIDATION','AFTER'}.contains(phase)) throw new MemoryException(phase);
-        EchoEngine.disabledPhases.add(phase);
+        if (phase == null) throw new MemoryException('Stage is required');
+        EchoEngine.disabledPhases.add(phase.name());
+    }
+    public void disable(ActionType kind, Stage phase) {
+        active();
+        if (kind == null || phase == null) throw new MemoryException('Action type and stage are required');
+        if ((kind == ActionType.VALIDATION) != (phase == Stage.VALIDATION))
+            throw new MemoryException('Invalid action type and stage: ' + kind.name() + ' / ' + phase.name());
+        EchoEngine.disabledPairs.add(kind.name() + ':' + phase.name());
     }
     public void enableOnly(Set<String> names) { active(); EchoEngine.onlyNames = names.clone(); }
     public void resetActions() {
@@ -96,6 +131,7 @@ public class Echo implements IEchoStore {
         EchoEngine.disabledNames.clear();
         EchoEngine.disabledTypes.clear();
         EchoEngine.disabledPhases.clear();
+        EchoEngine.disabledPairs.clear();
         EchoEngine.onlyNames = null;
     }
     public List<String> trace() {
@@ -169,10 +205,21 @@ public class Echo implements IEchoStore {
     }
     public List<SObject> selectRows(String apiName,String projection,List<String> conditions,
             Map<String,Object> bindings,String sortField,Integer cap) {
+        return readRows(apiName,projection,conditions,bindings,sortField,cap,false);
+    }
+    private List<SObject> readRows(String apiName,String projection,List<String> conditions,
+            Map<String,Object> bindings,String sortField,Integer cap,Boolean elevated) {
         active();
         Schema.SObjectType kind=EchoDescribe.resolve(apiName);
         if(kind==null) throw new MemoryException('Unknown object '+apiName);
         Map<String,Schema.SObjectField> fields=kind.getDescribe().fields.getMap();
+        Boolean enforce = persona != null && !elevated;
+        String api = kind.getDescribe().getName();
+        if (enforce) {
+            persona.requireAccess('READ',api,null);
+            if (String.isBlank(projection)) throw new MemoryException('Specify fields with over() for persona reads.');
+            if (sortField != null) persona.requireAccess('READ',api,'Name');
+        }
         List<Predicate> filters=new List<Predicate>();
         Predicate seed;
         Set<Id> keys;
@@ -181,6 +228,7 @@ public class Echo implements IEchoStore {
             if(!m.matches() || !fields.containsKey(m.group(1)) || !bindings.containsKey(m.group(3)))
                 throw new MemoryException('Unsupported filter or missing bind '+clause);
             Schema.DescribeFieldResult info=fields.get(m.group(1)).getDescribe();
+            if (enforce) persona.requireAccess('READ',api,info.getName());
             Boolean isKey=info.getType()==Schema.DisplayType.ID || info.getType()==Schema.DisplayType.REFERENCE;
             Predicate term=new Predicate();
             term.column=info.getName();
@@ -236,6 +284,7 @@ public class Echo implements IEchoStore {
             for (String token : projection.split(',')) {
                 String field = token.trim();
                 if (fields.containsKey(field)) {
+                    if (enforce) persona.requireAccess('READ',api,fields.get(field).getDescribe().getName());
                     if(field!='Id') selected.add(field);
                     continue;
                 }
@@ -246,12 +295,13 @@ public class Echo implements IEchoStore {
                 String prefix='';
                 for(Integer j=0;j<path.size()-1;j++){
                     prefix+=path[j]+'.';
-                    Schema.DescribeFieldResult link=EchoRecordFilter.parentLink(parentKind.getDescribe().fields.getMap(),path[j]);
+                    Schema.DescribeFieldResult link=EchoRecordFilter.parentLink(parentKind.getDescribe().fields.getMap(),path[j],!elevated);
                     lookups.put(prefix,link.getName());
                     parentKind=link.getReferenceTo()[0];
                 }
                 if(!parentKind.getDescribe().fields.getMap().containsKey(path[path.size()-1]))
                     throw new Echo.MemoryException('Unsupported projection '+field);
+                if (enforce) persona.requireAccess('READ',parentKind.getDescribe().getName(),path[path.size()-1]);
                 paths.add(path);
             }
         }
@@ -298,8 +348,25 @@ public class Echo implements IEchoStore {
         if (!errors.isEmpty()) throw new RejectedException(String.join(errors,' | '));
     }
     private void write(String op, List<SObject> batch) {
+        write(op,batch,false);
+    }
+    private void write(String op, List<SObject> batch, Boolean elevated) {
         active();
         if (batch.isEmpty()) return;
+        // Check the whole input before dispatching even the first chunk.
+        if (persona != null && !elevated) {
+            Schema.SObjectType target = batch[0].getSObjectType();
+            String api = target.getDescribe().getName();
+            persona.requireAccess(op,api,null);
+            if (op != 'DELETE') {
+                Set<String> supplied = new Set<String>();
+                for (SObject row : batch) {
+                    if (row.getSObjectType()!=target) throw new MemoryException('Mixed types');
+                    supplied.addAll(row.getPopulatedFieldsAsMap().keySet());
+                }
+                for (String col : supplied) persona.requireAccess(op,api,col);
+            }
+        }
         EchoCache.clear();
         Map<Id,SObject> prior = data;
         Set<Id> previouslyAssigned = assigned.keySet().clone();

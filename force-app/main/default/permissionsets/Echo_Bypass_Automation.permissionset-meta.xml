@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Echo_Bypass_Automation</name>
+    </customPermissions>
+    <description>Allow trusted Apex callers to suppress registered Echo Apex actions and Flows. Does not grant validation bypass.</description>
+    <label>Echo Bypass Automation</label>
+</PermissionSet>

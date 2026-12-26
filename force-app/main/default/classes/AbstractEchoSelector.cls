@@ -102,7 +102,7 @@ public abstract inherited sharing class AbstractEchoSelector implements IEchoSel
                 : EchoCache.tryRead(objectAPIName,projection,conditions,bindParams,forceRead);
             if (results!=null) return results;
         }
-        EchoSelectorSource provider = source == null ? EchoStore.current().source() : source;
+        EchoSelectorSource provider = source == null ? (asSystem ? EchoStore.systemMode() : EchoStore.current()).source() : source;
         if (provider != null) {
             results = provider.fetchRows(objectAPIName, projection, conditions, bindParams, sortField, limitValue);
         } else {

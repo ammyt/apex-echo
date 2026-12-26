@@ -161,7 +161,7 @@ public with sharing class EchoCache {
                 counters.loadedIds+=missing.size();
                 counters.systemColumnsFetched+=needed.size()-1;
                 String selected=String.join(new List<String>(needed),',');
-                EchoSelectorSource provider=EchoStore.current().source();
+                EchoSelectorSource provider=EchoStore.systemMode().source();
                 Map<String,Object> params=new Map<String,Object>{'ids'=>missing};
                 List<SObject> found;
                 if (provider!=null) {
@@ -229,13 +229,13 @@ public with sharing class EchoCache {
     }
     private static List<SObject> readKeys(String api,String projection,String keyField,Set<Id> ids,Boolean forceRead) {
         Schema.SObjectType kind=EchoDescribe.resolve(api);
-        if (kind==null || !kind.getDescribe().isAccessible() || !kind.getDescribe().isQueryable()) return null;
+        if (kind==null || !EchoStore.readable(kind.getDescribe()) || !kind.getDescribe().isQueryable()) return null;
         String objectName=kind.getDescribe().getName();
         if (keyField!='Id') {
             Schema.SObjectField token=EchoDescribe.fieldFor(objectName,keyField);
             if(token==null) return null;
             Schema.DescribeFieldResult lookup=token.getDescribe();
-            if(lookup.getType()!=Schema.DisplayType.REFERENCE || !lookup.isAccessible() ||
+            if(lookup.getType()!=Schema.DisplayType.REFERENCE || !EchoStore.readable(lookup) ||
                 !lookup.isFilterable() || lookup.isCalculated()) return null;
             keyField=lookup.getName();
         }
@@ -246,7 +246,7 @@ public with sharing class EchoCache {
             if (f==null) return null;
             Schema.DescribeFieldResult d=f.getDescribe();
             String family=String.valueOf(d.getType()).toUpperCase();
-            if (!d.isAccessible() || d.isCalculated() || d.isEncrypted() ||
+            if (!EchoStore.readable(d) || d.isCalculated() || d.isEncrypted() ||
                 UNSUPPORTED.contains(family) ||
                 d.getLength()>4000 || !wanted.add(d.getName())) return null;
         }

@@ -58,6 +58,24 @@ private class EchoMemoryTest {
         } finally { db.stop(); }
     }
 
+    @IsTest static void onlyAfterFlowsAreSkipped() {
+        Echo db = Echo.start();
+        try {
+            db.disable(Echo.ActionType.FLOW, Echo.Stage.AFTER);
+            CustomerService.onboard(new List<Account>{sample('ac- 42')});
+            db.expectAction('Clean_Number').executedOnce();
+            db.expectAction('Review_Task').executedOnce();
+            db.expectAction('Welcome_Task').neverExecuted();
+            db.expectAction('Task_Note').executedOnce();
+            Assert.areEqual(1, db.count(Task.SObjectType));
+
+            db.resetActions();
+            CustomerService.onboard(new List<Account>{sample('ac- 43')});
+            db.expectAction('Welcome_Task').executedOnce();
+            Assert.areEqual(3, db.count(Task.SObjectType));
+        } finally { db.stop(); }
+    }
+
     @IsTest static void switchesAndIsolation() {
         Echo db = Echo.start();
         try {
@@ -70,7 +88,7 @@ private class EchoMemoryTest {
             CustomerService.onboard(new List<Account>{a});
             Assert.areEqual('A B',db.findById(a.Id).get('AccountNumber'));
             db.resetActions();
-            db.disableStage('AFTER');
+            db.disable(Echo.Stage.AFTER);
             CustomerService.onboard(new List<Account>{sample('ac-2')});
             Assert.areEqual(1,db.count(Task.SObjectType));
         } finally { db.stop(); }
@@ -153,6 +171,23 @@ private class EchoMemoryTest {
             w.operation = 'DELETE';
             EchoWrite.applyWrites(new List<EchoWrite.Request>{w});
             Assert.isNull(db.findById(a.Id));
+        } finally { db.stop(); }
+    }
+
+    @IsTest static void accountSelectorReturnsOnlyRequestedFields() {
+        Echo db = Echo.start();
+        try {
+            Account a = new Account(Name='Projection test',Phone='123');
+            db.insertRecords(new List<Account>{a});
+
+            Account result = (Account)AccountSelector.fetch('Id,Name')
+                .filter('Id = :key').bindParams(new Map<String,Object>{'key'=>a.Id})
+                .setLimit(1).executeQuery();
+
+            Assert.isNotNull(result);
+            Assert.areEqual(a.Id,result.Id);
+            Assert.areEqual(a.Name,result.Name);
+            Assert.isFalse(result.getPopulatedFieldsAsMap().containsKey('Phone'));
         } finally { db.stop(); }
     }
 

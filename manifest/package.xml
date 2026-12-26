@@ -3,6 +3,8 @@
     <types>
         <members>AbstractEchoSelector</members>
         <members>Echo</members>
+        <members>EchoPersona</members>
+        <members>EchoPersonaTest</members>
         <members>EchoReleaseTest</members>
         <members>EchoValidator</members>
         <members>EchoBudget</members>
@@ -22,6 +24,8 @@
         <members>EchoCreateRecords</members>
         <members>EchoDeleteRecords</members>
         <members>EchoDescribe</members>
+        <members>EchoAutomation</members>
+        <members>EchoAutomationTest</members>
         <members>EchoEngine</members>
         <members>EchoFilterTest</members>
         <members>EchoFlow</members>
@@ -68,6 +72,8 @@
     <types>
         <members>Deploy_Echo_Registry</members>
         <members>Manage_Echo_Registry</members>
+        <members>Echo_Bypass_Automation</members>
+        <members>Echo_Bypass_Validation</members>
         <members>Echo_System_With_Sharing</members>
         <members>Echo_System_Without_Sharing</members>
         <name>CustomPermission</name>
@@ -89,6 +95,8 @@
         <members>Echo_Flow_Actions</members>
         <members>Echo_Registry_Admin</members>
         <members>Echo_Registry_Deployer</members>
+        <members>Echo_Bypass_Automation</members>
+        <members>Echo_Bypass_Validation</members>
         <members>Echo_System_With_Sharing</members>
         <members>Echo_System_Without_Sharing</members>
         <name>PermissionSet</name>

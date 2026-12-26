@@ -1,3 +1,15 @@
+# Apex Echo 3.9.0
+
+- Add scoped EchoAutomation production bypasses by name, type, stage and object. Require separate validation authorization and trace excluded registrations.
+
+- Breaking change for tests. Replace `db.disableStage('AFTER')` with `db.disable(Echo.Stage.AFTER)`. Use `db.disable(Echo.ActionType.FLOW, Echo.Stage.AFTER)` to skip only after-save Flows.
+
+- Simulate object, field and custom permissions with test-only EchoPersona. Switch roles on the same records with asPersona and restore the normal memory session with clearPersona.
+- Import explicit permission set grants before starting a session. Preserve overlapping grants when a set is removed.
+- Check simulated access during selector reads, writes, Flow actions and registry bypass checks. Clear cached data when switching personas.
+- Validate the framework and demo with the 3.9 script. The isolated lab checks overlapping permission set grants.
+- Add a guided first test, release highlights and focused registration XML examples to the developer guide.
+
 # Apex Echo 3.8.0
 
 - Choose user or system mode directly on Apex selectors and stores. Custom IEchoSelector implementations must implement userMode() and systemMode().

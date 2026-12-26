@@ -2,7 +2,7 @@
 private class EchoNativeTest {
     @TestSetup static void grantAccess() {
         List<PermissionSet> sets = [SELECT Id FROM PermissionSet WHERE Name IN
-            ('Echo_Flow_Actions','Echo_Intake_User','Echo_Registry_Admin')];
+            ('Echo_Flow_Actions','Echo_Intake_User','Echo_Registry_Admin','Echo_Bypass_Automation')];
         Set<Id> existing = new Set<Id>();
         for (PermissionSetAssignment grantRow : [SELECT PermissionSetId FROM PermissionSetAssignment
                 WHERE AssigneeId = :UserInfo.getUserId()]) existing.add(grantRow.PermissionSetId);
@@ -11,6 +11,23 @@ private class EchoNativeTest {
             missing.add(new PermissionSetAssignment(AssigneeId=UserInfo.getUserId(),PermissionSetId=ps.Id));
         }
         if (!missing.isEmpty()) insert missing;
+    }
+
+    @IsTest static void bypassWelcomeOnly() {
+        System.runAs(new User(Id=UserInfo.getUserId())) {
+            EchoAutomation handle = EchoAutomation.disableAction('Welcome_Task');
+            Account first = new Account(Name='Scoped',AccountNumber='ac- 42',Managed_Intake__c=true);
+            try {
+                insert first;
+            } finally { handle.close(); }
+            List<Task> tasks = CustomerService.tasksFor(new Set<Id>{first.Id});
+            Assert.areEqual(1, tasks.size());
+            Assert.areEqual('[Intake] Review AC-42',tasks[0].Subject);
+            Assert.areEqual('Account onboarding',tasks[0].Description);
+            Account second = new Account(Name='Restored',AccountNumber='ac- 43',Managed_Intake__c=true);
+            insert second;
+            Assert.areEqual(2, CustomerService.tasksFor(new Set<Id>{second.Id}).size());
+        }
     }
 
     @IsTest static void nativeAndMemoryDispatchOnce() {

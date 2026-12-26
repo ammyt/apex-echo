@@ -15,7 +15,7 @@ public with sharing class EchoActionAccess {
         if (mode == USER_MODE) return mode;
         String grantName = mode == SYSTEM_WITH_SHARING
             ? 'Echo_System_With_Sharing' : 'Echo_System_Without_Sharing';
-        if (!FeatureManagement.checkPermission(grantName)) {
+        if (!EchoStore.hasPermission(grantName)) {
             throw new EchoEngine.ConfigurationException('Missing Echo permission ' + grantName);
         }
         return mode;

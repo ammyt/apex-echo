@@ -206,6 +206,43 @@ private without sharing class EchoAccessLabTest {
         Assert.areEqual(0,[SELECT COUNT() FROM Contact WHERE Id=:row.Id WITH SYSTEM_MODE]);
     }
     @IsTest static void elevatedActions() { runCase('ACTIONS'); }
+    @IsTest static void bypassDenied() {
+        Id actorId = [SELECT OwnerId FROM Contact WHERE LastName='EchoParityOwned' WITH SYSTEM_MODE LIMIT 1].OwnerId;
+        User reader = new User(Id=actorId);
+        System.runAs(reader) {
+            try {
+                EchoAutomation.disable(EchoAutomation.Stage.AFTER);
+                Assert.fail('Missing permission accepted');
+            } catch (EchoAutomation.BypassException expected) {
+                Assert.areEqual('Missing Echo_Bypass_Automation', expected.getMessage());
+            }
+        }
+    }
+    @IsTest static void bypassPermissions() {
+        Id originalId = UserInfo.getUserId();
+        Id actorId = [SELECT OwnerId FROM Contact WHERE LastName='EchoParityOwned' WITH SYSTEM_MODE LIMIT 1].OwnerId;
+        User reader = new User(Id=actorId);
+        Id grantId = [SELECT Id FROM PermissionSet WHERE Name='Echo_Bypass_Automation'
+            AND NamespacePrefix=null WITH SYSTEM_MODE LIMIT 1].Id;
+        PermissionSetAssignment grantRow = new PermissionSetAssignment(AssigneeId=actorId,PermissionSetId=grantId);
+        insert as system grantRow;
+        System.runAs(reader) {
+            EchoAutomation handle = EchoAutomation.disable(EchoAutomation.Stage.AFTER);
+            try {
+                try {
+                    EchoAutomation.disable(EchoAutomation.ActionType.VALIDATION);
+                    Assert.fail('Validation bypass accepted with only the base permission');
+                } catch (EchoAutomation.BypassException expected) {
+                    Assert.areEqual('Missing Echo_Bypass_Validation', expected.getMessage());
+                }
+                EchoAction__mdt item = new EchoAction__mdt(Stage__c='AFTER',ActionType__c='FLOW');
+                Assert.isTrue(EchoAutomation.isDisabled(item));
+                System.runAs(new User(Id=originalId)) {
+                    Assert.isFalse(EchoAutomation.isDisabled(item));
+                }
+            } finally { handle.close(); }
+        }
+    }
     @IsTest static void unauthorizedActions() { runCase('DENIED'); }
 
     private static EchoAction__mdt validationRule(String key,String expr,String gate) {

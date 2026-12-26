@@ -60,7 +60,7 @@ public inherited sharing class EchoFlow {
             throw new EchoEngine.ConfigurationException('Choose fields and pass every triggering record once in its original order.');
         }
         Schema.DescribeSObjectResult target = active.rows[0].getSObjectType().getDescribe();
-        if (strict && !(active.operation=='INSERT' ? target.isCreateable() : target.isUpdateable()))
+        if (strict && !EchoStore.writable(target,active.operation))
             throw new EchoEngine.ConfigurationException('Cannot write triggering object');
         Map<String,Schema.SObjectField> allowed = active.rows[0].getSObjectType().getDescribe().fields.getMap();
         Set<String> names = new Set<String>();
@@ -69,7 +69,7 @@ public inherited sharing class EchoFlow {
             if (field==null || token.trim()=='Id') throw new EchoEngine.ConfigurationException('Invalid field '+token);
             Schema.DescribeFieldResult info = field.getDescribe();
             if (info.isCalculated() || info.isAutoNumber() ||
-                (strict && !(active.operation=='INSERT' ? info.isCreateable() : info.isUpdateable()))) {
+                (strict && !EchoStore.writable(info,active.operation))) {
                 throw new EchoEngine.ConfigurationException('Cannot set field '+token);
             }
             names.add(info.getName());

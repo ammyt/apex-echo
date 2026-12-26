@@ -59,13 +59,13 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
     public static Schema.DescribeFieldResult parentLink(Map<String,Schema.SObjectField> fields,String segment) {
         return parentLink(fields,segment,true);
     }
-    private static Schema.DescribeFieldResult parentLink(Map<String,Schema.SObjectField> fields,String segment,Boolean strict) {
+    public static Schema.DescribeFieldResult parentLink(Map<String,Schema.SObjectField> fields,String segment,Boolean strict) {
         for(Schema.SObjectField f:fields.values()) {
             Schema.DescribeFieldResult d=f.getDescribe();
             if(d.getType()!=Schema.DisplayType.REFERENCE || d.getRelationshipName()!=segment) continue;
-            check(!strict || d.isAccessible(),'No read access to relationship '+segment);
+            check(!strict || EchoStore.readable(d),'No read access to relationship '+segment);
             check(d.getReferenceTo().size()==1,'Unsupported polymorphic relationship '+segment);
-            check(!strict || d.getReferenceTo()[0].getDescribe().isAccessible(),'No read access to related object for '+segment);
+            check(!strict || EchoStore.readable(d.getReferenceTo()[0].getDescribe()),'No read access to related object for '+segment);
             return d;
         }
         throw new EchoEngine.ConfigurationException('Unknown relationship '+segment+'. Check its API name and namespace.');
@@ -223,7 +223,7 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
             check(sortToken!=null,'Unknown sort field '+column);
             Schema.DescribeFieldResult d=sortToken.getDescribe();
             sortFamily=family(d);
-            check(!strict || d.isAccessible(),'No read access to sort field '+column);
+            check(!strict || EchoStore.readable(d),'No read access to sort field '+column);
             check(d.isSortable(),'Field cannot be sorted '+column);
             check(sortFamily!=null && sortFamily!='picklist','Unsupported sort type '+d.getType()+' for '+column);
             sortColumn=d.getName();
@@ -240,7 +240,7 @@ public with sharing class EchoRecordFilter implements Comparator<SObject> {
             
             Node n=new Node();
             Schema.DescribeFieldResult d=resolve(fields,n,c.field,strict); n.kind=family(d); n.op=c.op;
-            check(!strict || d.isAccessible(),'No read access to filter field '+n.api);
+            check(!strict || EchoStore.readable(d),'No read access to filter field '+n.api);
             check(d.isFilterable(),'Field cannot be filtered '+n.api);
             check(n.kind!=null,'Unsupported filter type '+d.getType()+' for '+n.api);
             needed.add(n.api);

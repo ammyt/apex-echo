@@ -12,6 +12,8 @@ public inherited sharing class EchoEngine {
   @TestVisible
   private static Set<String> disabledTypes = new Set<String>();
   @TestVisible
+  private static Set<String> disabledPairs = new Set<String>();
+  @TestVisible
   private static Set<String> disabledPhases = new Set<String>();
   @TestVisible
   private static Set<String> onlyNames;
@@ -194,14 +196,31 @@ public inherited sharing class EchoEngine {
         if (
           disabledNames.contains(a.DeveloperName) ||
           disabledTypes.contains(a.ActionType__c) ||
+          (!disabledPairs.isEmpty() && disabledPairs.contains(a.ActionType__c + ':' + phase)) ||
           (onlyNames != null && !onlyNames.contains(a.DeveloperName))
         )
           continue;
         if (
           String.isNotBlank(a.BypassPermission__c) &&
-          FeatureManagement.checkPermission(a.BypassPermission__c)
+          EchoStore.hasPermission(a.BypassPermission__c)
         )
           continue;
+        if (EchoAutomation.isDisabled(a)) {
+          System.debug(LoggingLevel.INFO, 'ECHO_BYPASS ' + api + ':' + op + ':' + phase +
+            ' ' + a.DeveloperName + ' rows=' + rows.size() + ' depth=' + depth);
+          if (EchoTrace.current != null && EchoTrace.current.detail != EchoTrace.Level.OFF) {
+            EchoTrace.Event skipped = new EchoTrace.Event();
+            skipped.action = a.DeveloperName;
+            skipped.objectName = api;
+            skipped.operation = op;
+            skipped.stage = phase;
+            skipped.depth = depth;
+            skipped.records = rows.size();
+            skipped.outcome = 'BYPASSED';
+            EchoTrace.current.events.add(skipped);
+          }
+          continue;
+        }
         enabledActions.add(a);
       }
       if (enabledActions.isEmpty())
@@ -212,7 +231,7 @@ public inherited sharing class EchoEngine {
       EchoValidator validator;
       if (phase == 'VALIDATION') {
         EchoParents.Reader loader;
-        if (EchoStore.current().source() == null) loader = new ValidationReader();
+        if (EchoStore.simulating() || EchoStore.current().source() == null) loader = new ValidationReader();
         validator = new EchoValidator(api, op, rows, prior, enabledActions, loader);
       }
       if (timed)

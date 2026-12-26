@@ -20,12 +20,13 @@ def collect(folder, extensions):
 def project(full):
     suffixes = {'.cls', '.trigger', '.xml', '.js', '.css', '.html'}
     names = ['.forceignore', 'README.md', 'CHANGELOG.md', 'manifest/package.xml',
-             'docs/api.md', 'scripts/apex/echo-health.apex'] + collect('force-app', suffixes)
+             'docs/api.md', 'docs/personas.md', 'scripts/apex/echo-health.apex'] + collect('force-app', suffixes)
     dx = (ROOT / 'sfdx-project.json').read_bytes()
     if full:
-        names += ['manifest/account-intake.xml', 'scripts/validate-380.sh']
+        names += ['manifest/account-intake.xml', 'scripts/validate-390.sh']
         names += collect('examples/account-intake', suffixes | {'.md'})
         names += collect('experiments/sharing370/src', suffixes)
+        names += collect('experiments/personas390/src', suffixes)
         for folder in ('cache35', 'cache36', 'validation362'):
             path = 'benchmarks/' + folder
             names += collect(path + '/metadata', {'.cls', '.xml'})
@@ -54,7 +55,7 @@ def js(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', default='3.8.0')
+    parser.add_argument('--version', default='3.9.0')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
     html = SITE.read_text()

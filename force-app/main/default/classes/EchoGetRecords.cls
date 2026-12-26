@@ -200,7 +200,7 @@ public with sharing class EchoGetRecords {
         Schema.SObjectField token = EchoDescribe.resolveField(kind.getDescribe().fields.getMap(),field);
         if (token!=null) {
             Schema.DescribeFieldResult info = token.getDescribe();
-            if (strict && !info.isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+kind.getDescribe().getName()+'.'+field);
+            if (strict && !EchoStore.readable(info)) throw new EchoEngine.ConfigurationException('No read access to '+kind.getDescribe().getName()+'.'+field);
             if (info.getType()==Schema.DisplayType.ID || info.getType()==Schema.DisplayType.REFERENCE) return info.getName();
         }
         throw new EchoEngine.ConfigurationException('Choose an ID or lookup field on '+kind.getDescribe().getName());
@@ -216,7 +216,7 @@ public with sharing class EchoGetRecords {
         Boolean strict = mode == EchoActionAccess.USER_MODE;
         Schema.SObjectType target = EchoDescribe.resolve(first.targetObject);
         if (target==null) throw new EchoEngine.ConfigurationException('Unknown object '+first.targetObject+'. Check API name and namespace.');
-        if (strict && !target.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+first.targetObject);
+        if (strict && !EchoStore.readable(target.getDescribe())) throw new EchoEngine.ConfigurationException('No read access to '+first.targetObject);
         if (!target.getDescribe().isQueryable()) throw new EchoEngine.ConfigurationException('Object cannot be queried '+first.targetObject);
         if (String.isBlank(first.fields)) throw new EchoEngine.ConfigurationException('Select fields on '+first.targetObject);
         String api = target.getDescribe().getName();
@@ -231,7 +231,7 @@ public with sharing class EchoGetRecords {
         for (String token : first.fields.split(',')) {
             Schema.SObjectField f = EchoDescribe.resolveField(fields,token.trim());
             if (f==null) throw new EchoEngine.ConfigurationException('Unknown field '+api+'.'+token);
-            if (strict && !f.getDescribe().isAccessible()) throw new EchoEngine.ConfigurationException('No read access to '+api+'.'+token);
+            if (strict && !EchoStore.readable(f.getDescribe())) throw new EchoEngine.ConfigurationException('No read access to '+api+'.'+token);
             projection.add(f.getDescribe().getName());
         }
         List<EchoRecordFilter> plans=new List<EchoRecordFilter>();
